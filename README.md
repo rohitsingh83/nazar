@@ -25,12 +25,11 @@ Built for Gemini 4 Sprints, Hyderabad (Finance track) with Gemini 4, Google AI S
 
 ## Screenshots
 
-> UI preview of the real app, captured with **sample AI responses** (not live Gemini output).
-> Replace with screenshots from the live Cloud Run URL once deployed.
+> Real screens from the live app, with real Gemini replies (27 Dec 2026).
 
-| Check: scam verdict | Check: Hindi | Practise: chat | Practise: scorecard |
+| Check: scam verdict | Practise: chat | Practise: scorecard | Telugu |
 |---|---|---|---|
-| <img src="docs/screenshots/check-verdict.png" width="200"> | <img src="docs/screenshots/check-verdict-hindi.png" width="200"> | <img src="docs/screenshots/practise-chat.png" width="200"> | <img src="docs/screenshots/scorecard.png" width="200"> |
+| <img src="docs/screenshots/live-verdict.jpg" width="200"> | <img src="docs/screenshots/live-chat.jpg" width="200"> | <img src="docs/screenshots/live-scorecard.jpg" width="200"> | <img src="docs/screenshots/live-telugu.jpg" width="200"> |
 
 ## Features
 
