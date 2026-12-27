@@ -29,10 +29,10 @@ class Settings:
             app_name=os.environ.get("APP_NAME", "Nazar"),
             api_key=os.environ.get("GEMINI_API_KEY") or None,
             safe_browsing_api_key=os.environ.get("SAFE_BROWSING_API_KEY") or None,
-            model=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash"),
+            model=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"),
             fallback_models=[
                 m.strip()
-                for m in os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite,gemini-4-hydrogen").split(",")
+                for m in os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-4-hydrogen").split(",")
                 if m.strip()
             ],
             thinking=os.environ.get("GEMINI_THINKING", "low"),

@@ -22,11 +22,11 @@ export interface Settings {
 export function settingsFromEnv(env = process.env): Settings {
   const number = (value: string | undefined, fallback: number) =>
     value && Number.isFinite(Number(value)) ? Number(value) : fallback;
-  const backups = (env.GEMINI_FALLBACK_MODELS ?? "gemini-3.5-flash-lite,gemini-4-hydrogen").split(",").map((m) => m.trim()).filter(Boolean);
+  const backups = (env.GEMINI_FALLBACK_MODELS ?? "gemini-3.5-flash,gemini-4-hydrogen").split(",").map((m) => m.trim()).filter(Boolean);
   return {
     apiKey: env.GEMINI_API_KEY ?? "",
     safeBrowsingKey: env.SAFE_BROWSING_API_KEY ?? "",
-    models: [env.GEMINI_MODEL || "gemini-3.5-flash", ...backups],
+    models: [env.GEMINI_MODEL || "gemini-3.5-flash-lite", ...backups],
     thinking: env.GEMINI_THINKING ?? "low",
     scoreThinking: env.GEMINI_THINKING_SCORE ?? "medium",
     rateLimit: number(env.RATE_LIMIT_REQUESTS, 30),

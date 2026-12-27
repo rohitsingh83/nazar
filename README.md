@@ -140,8 +140,8 @@ The Safe Browsing API is for non-commercial use; a commercial version should use
 | Env var | Default | Purpose |
 |---|---|---|
 | `GEMINI_API_KEY` | — | API key (from Secret Manager on Cloud Run) |
-| `GEMINI_MODEL` | `gemini-3.5-flash` | Any model your key can call |
-| `GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash-lite,gemini-4-hydrogen` | Backup models tried in order when the main model hits its quota (429) or isn't available (404); a failed model is skipped for 1 min (per-minute quota), 1 h (daily quota) or 6 h (missing). Empty = no backups |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Any model your key can call |
+| `GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash,gemini-4-hydrogen` | Backup models tried in order when the main model hits its quota (429) or isn't available (404); a failed model is skipped for 1 min (per-minute quota), 1 h (daily quota) or 6 h (missing). Empty = no backups |
 | `GEMINI_THINKING` | `low` | Thinking level for Check and the scammer chat (`minimal`/`low`/`medium`/`high`/`off`); lower is faster |
 | `GEMINI_THINKING_SCORE` | `medium` | Thinking level for scoring |
 | `SAFE_BROWSING_API_KEY` | — | Optional; turns on the link check |

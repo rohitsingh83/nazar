@@ -89,7 +89,7 @@ test("checks text and images", async () => {
     assert.equal(res.json.safe_browsing, "off");
   });
   const { config, contents, model } = fake.calls[0];
-  assert.equal(model, "gemini-3.5-flash");
+  assert.equal(model, "gemini-3.5-flash-lite");
   assert.equal(config.thinkingConfig.thinkingLevel, "LOW");
   assert.match(config.systemInstruction, /in Hindi\./);
   assert.equal(contents[0].parts[0].inlineData.data, PNG.data_base64);
@@ -124,13 +124,13 @@ test("switches to the backup model and remembers", async () => {
     assert.equal((await call("/api/check", { text: "a" })).status, 200);
     assert.equal((await call("/api/check", { text: "b" })).status, 200);
   });
-  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]);
+  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash"]);
 });
 
 test("retries a quick failure once, then switches", async () => {
   const fake = fakeGemini(apiError(503), apiError(503), VERDICT);
   await run(fake, async (call) => assert.equal((await call("/api/check", { text: "a" })).status, 200));
-  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]);
+  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.5-flash"]);
 });
 
 test("a slow or hanging model is not retried", async (t) => {

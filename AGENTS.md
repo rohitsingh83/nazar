@@ -48,7 +48,7 @@ Since then (plan phases 0, 1, 2A and 3 done):
 
 - Idea shortlisted (email 25 Dec); RSVP due 26 Dec noon.
 - Real Gemini works: on 26 Dec `scripts/smoke_test.py --delay 13` passed 100% (all endpoints, 4 samples,
-  Hindi + Telugu) with **`gemini-3.5-flash` as main model and `gemini-4-hydrogen` as backup** (now the defaults).
+  Hindi + Telugu) with **`gemini-3.5-flash` as main model and `gemini-4-hydrogen` as backup** (the defaults then; since 27 Dec the main model is `gemini-3.5-flash-lite`, because `gemini-3.5-flash` was overloaded).
   `gemini-4-argon` is no longer available to new users. Retries also cover 504.
 - `tests/eval/cases.json` (24 cases) + `scripts/eval_check.py` exist; a 3-case run scored 3/3.
 - Robustness: 60 s timeout, one retry on 429/500/503, friendly translated errors, token caps
@@ -56,7 +56,7 @@ Since then (plan phases 0, 1, 2A and 3 done):
 - Speed: thinking level is set per call (`GEMINI_THINKING`, default `low`; scoring `medium`),
   with automatic fallback if a model rejects it. Before this, a screenshot check took up to 32 s.
 - Backup models: if the main model hits its quota (429) or isn't available (404), calls move on to
-  `GEMINI_FALLBACK_MODELS` (default `gemini-3.5-flash-lite,gemini-4-hydrogen`), never switching mid-reply.
+  `GEMINI_FALLBACK_MODELS` (default `gemini-3.5-flash,gemini-4-hydrogen`), never switching mid-reply.
   This stretches the free tier; it is not a substitute for billing on judging day.
 - 69 tests pass.
 
