@@ -70,6 +70,7 @@ def test_pages_and_health(client):
     assert client.get("/").status_code == 200
     assert client.get("/static/app.js").status_code == 200
     assert client.get("/healthz").json()["status"] == "ok"
+    assert client.get("/api/health").json()["status"] == "ok"
     assert set(client.get("/api/config").json()) == {"app_name", "model"}
 
 

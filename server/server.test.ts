@@ -1,0 +1,170 @@
+/** Runs without an API key: a fake Gemini client stands in for the real one. */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { test } from "node:test";
+import { createApp, settingsFromEnv } from "./app";
+import { GeminiService, redactNumbers } from "./gemini";
+import { extractUrls } from "./links";
+import { CHECK_PROMPT, SCORE_PROMPT, TRAIN_PROMPT, TRAIN_START } from "./prompts";
+import { SCENARIOS } from "./scenarios";
+
+const VERDICT = {
+  risk: "scam", scam_type: "Fake KYC update", summary: "s", red_flags: ["a"], next_steps: ["b"],
+  practice_scenario: "kyc_update", links: ["http://bnb-kyc-update.example.com/verify"],
+};
+const CARD = { score: 90, outcome: "tricked", summary: "s", tricks: [{ trick: "t", spotted: true, explanation: "e" }], tips: ["x"] };
+const PNG = { mime_type: "image/png", data_base64: Buffer.from("png").toString("base64") };
+const apiError = (status: number, message = "error") => Object.assign(new Error(message), { status });
+
+type Reply = unknown | ((request: any) => unknown);
+function fakeGemini(...replies: Reply[]) {
+  const calls: any[] = [];
+  const next = (request: any) => {
+    calls.push(request);
+    const reply = replies.length > 1 ? replies.shift() : replies[0];
+    if (reply instanceof Error) throw reply;
+    return reply;
+  };
+  const models = {
+    generateContent: async (request: any) => {
+      const reply = next(request);
+      return { text: typeof reply === "string" ? reply : JSON.stringify(reply) };
+    },
+    generateContentStream: async (request: any) => {
+      const pieces = next(request) as unknown[];
+      return (async function* () {
+        for (const piece of pieces) {
+          if (piece instanceof Error) throw piece;
+          yield { text: piece };
+        }
+      })();
+    },
+  };
+  return { calls, client: { models } as any };
+}
+
+async function run(fake: ReturnType<typeof fakeGemini>, use: (call: (path: string, body?: unknown) => Promise<{ status: number; text: string; json: any }>) => Promise<void>, env = {}) {
+  const settings = settingsFromEnv({ GEMINI_API_KEY: "test", RATE_LIMIT_REQUESTS: "0", ...env });
+  const server = createApp(settings, new GeminiService({ ...settings, client: fake.client, retryDelayMs: 1 })).listen(0);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    await use(async (path, body) => {
+      const res = await fetch(base + path, body === undefined ? {} : {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      const text = await res.text();
+      let json: any = null;
+      try { json = JSON.parse(text); } catch { /* not JSON */ }
+      return { status: res.status, text, json };
+    });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+test("prompts and scenarios match the Python version", () => {
+  const prompts = readFileSync("app/prompts.py", "utf8");
+  for (const prompt of [CHECK_PROMPT, TRAIN_PROMPT, TRAIN_START, SCORE_PROMPT]) assert.ok(prompts.includes(prompt));
+  const scenarios = readFileSync("app/scenarios.py", "utf8");
+  for (const s of SCENARIOS) for (const value of Object.values(s)) assert.ok(scenarios.includes(value), value);
+});
+
+test("page, health, config and scenarios", () => run(fakeGemini(), async (call) => {
+  assert.match((await call("/")).text, /<h1 id="app-name">Nazar/);
+  assert.equal((await call("/static/i18n.js")).status, 200);
+  const health = await call("/api/health");
+  assert.equal(health.json.api_key_configured, true);
+  assert.ok(!health.text.includes("test"));
+  assert.equal((await call("/api/scenarios")).json.length, 6);
+}));
+
+test("checks text and images", async () => {
+  const fake = fakeGemini(VERDICT);
+  await run(fake, async (call) => {
+    const res = await call("/api/check", { text: "Visit www.bad.example.com now", image: PNG, language: "Hindi" });
+    assert.equal(res.json.risk, "scam");
+    assert.deepEqual(res.json.links, ["www.bad.example.com", VERDICT.links[0]]);
+    assert.equal(res.json.safe_browsing, "off");
+  });
+  const { config, contents, model } = fake.calls[0];
+  assert.equal(model, "gemini-3.5-flash");
+  assert.equal(config.thinkingConfig.thinkingLevel, "LOW");
+  assert.match(config.systemInstruction, /in Hindi\./);
+  assert.equal(contents[0].parts[0].inlineData.data, PNG.data_base64);
+});
+
+test("rejects bad input", () => run(fakeGemini(VERDICT), async (call) => {
+  const status = async (path: string, body: unknown) => (await call(path, body)).status;
+  assert.equal(await status("/api/check", {}), 400);
+  assert.equal(await status("/api/check", { text: "x".repeat(5001) }), 422);
+  assert.equal(await status("/api/check", { text: "x", language: "French" }), 422);
+  assert.equal(await status("/api/check", { image: { ...PNG, mime_type: "image/gif" } }), 415);
+  assert.equal(await status("/api/check", { image: { ...PNG, data_base64: "!!" } }), 400);
+  assert.equal(await status("/api/check", { image: { ...PNG, data_base64: "A".repeat(7_200_000) } }), 413);
+  assert.equal(await status("/api/train/stream", { scenario_id: "nope" }), 404);
+  assert.equal(await status("/api/train/score", { scenario_id: "kyc_update", history: [] }), 422);
+  assert.equal(await status("/api/train/score", { scenario_id: "kyc_update", history: [{ role: "model", text: "hi" }] }), 400);
+}));
+
+test("bad AI answers give a safe error", async () => {
+  for (const reply of ["", "not json", { ...VERDICT, risk: "maybe" }, new Error("secret detail")]) {
+    await run(fakeGemini(reply), async (call) => {
+      const res = await call("/api/check", { text: "hello" });
+      assert.equal(res.status, 502);
+      assert.ok(!res.text.includes("secret"));
+    });
+  }
+});
+
+test("switches to the backup model and remembers", async () => {
+  const fake = fakeGemini(apiError(404), VERDICT, VERDICT);
+  await run(fake, async (call) => {
+    assert.equal((await call("/api/check", { text: "a" })).status, 200);
+    assert.equal((await call("/api/check", { text: "b" })).status, 200);
+  });
+  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash", "gemini-4-hydrogen", "gemini-4-hydrogen"]);
+});
+
+test("drops the thinking setting if a model rejects it", async () => {
+  const fake = fakeGemini(apiError(400, "Thinking level is not supported"), VERDICT);
+  await run(fake, async (call) => assert.equal((await call("/api/check", { text: "a" })).status, 200));
+  assert.equal(fake.calls[1].config.thinkingConfig, undefined);
+});
+
+test("streams the chat and hides numbers", async () => {
+  const fake = fakeGemini(["Hello ", "sir"]);
+  await run(fake, async (call) => {
+    const res = await call("/api/train/stream", {
+      scenario_id: "kyc_update", history: [{ role: "model", text: "Call 98765" }, { role: "user", text: "otp 1234" }], message: "pin 98 76",
+    });
+    assert.match(res.text, /"text":"Hello "[\s\S]*"text":"sir"[\s\S]*"type":"done"/);
+  });
+  assert.deepEqual(fake.calls[0].contents.slice(1).map((c: any) => c.parts[0].text),
+    ["Call 98765", "otp [number hidden]", "pin [number hidden]"]);
+});
+
+test("never switches model in the middle of a reply", async () => {
+  const fake = fakeGemini(["Hello", apiError(503)]);
+  await run(fake, async (call) => {
+    assert.match((await call("/api/train/stream", { scenario_id: "upi_refund" })).text, /"type":"error","code":502/);
+  });
+  assert.equal(fake.calls.length, 1);
+});
+
+test("a tricked user scores at most 40", () => run(fakeGemini(CARD), async (call) => {
+  const res = await call("/api/train/score", { scenario_id: "job_offer", history: [{ role: "user", text: "ok I paid" }] });
+  assert.equal(res.json.score, 40);
+}));
+
+test("rate limit", () => run(fakeGemini(VERDICT), async (call) => {
+  const codes = [];
+  for (let i = 0; i < 3; i++) codes.push((await call("/api/check", { text: "a" })).status);
+  assert.deepEqual(codes, [200, 200, 429]);
+}, { RATE_LIMIT_REQUESTS: "2" }));
+
+test("links and number hiding", () => {
+  assert.deepEqual(extractUrls("Pay at bit.example.com/x, mail a@b.com or see https://t.co/a."), ["bit.example.com/x", "https://t.co/a"]);
+  assert.equal(redactNumbers("OTP १२३४ and 12"), "OTP [number hidden] and 12");
+});

@@ -15,5 +15,11 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run lint && npm test && npm run build
       - name: Check Docker image builds
         run: docker build -t nazar .

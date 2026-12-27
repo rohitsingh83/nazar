@@ -18,6 +18,11 @@ flowchart LR
     CR -- "JSON / Server-Sent Events" --> U
 ```
 
+> **Two interchangeable servers.** The diagram shows the Python (FastAPI) server deployed with `deploy.sh`.
+> The same app also has a Node.js (Express) server in `server.ts` and `server/`, for publishing from Google
+> AI Studio to Cloud Run. There, AI Studio supplies the Gemini key as a server-side secret. Endpoints,
+> prompts and safety rules are identical, and both use the page in `static/`.
+
 ## Three Gemini calls, one link check
 
 | Call | Input | Feature | Output |

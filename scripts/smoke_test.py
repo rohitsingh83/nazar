@@ -53,15 +53,15 @@ def main() -> int:
     try:
         local = BASE_URL.startswith(("http://127.0.0.1", "http://localhost"))
         with httpx.Client(base_url=BASE_URL, timeout=120.0, trust_env=not local) as client:
-            # 1. /healthz
+            # 1. /api/health
             t0 = time.perf_counter()
-            r = client.get("/healthz")
+            r = client.get("/api/health")
             dt = time.perf_counter() - t0
             data = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
             ok = r.status_code == 200 and data.get("api_key_configured") is True
-            _row("GET /healthz", "-", r.status_code, f"key={data.get('api_key_configured')} model={data.get('model')}", dt)
+            _row("GET /api/health", "-", r.status_code, f"key={data.get('api_key_configured')} model={data.get('model')}", dt)
             if not ok:
-                print("\nError: /healthz did not report api_key_configured=true.")
+                print("\nError: /api/health did not report api_key_configured=true.")
                 return 1
 
             # 2. /api/check on every sample image in English

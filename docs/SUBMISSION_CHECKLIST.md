@@ -23,7 +23,7 @@
 
 ## Submit (deadline: 29 Dec 2026, 11:59 PM IST)
 - [ ] Cloud Run URL (open it in incognito first)
-- [ ] `https://YOUR-URL.run.app/healthz` returns `"api_key_configured": true` (and `safe_browsing_configured` if you set it up)
+- [ ] `https://YOUR-URL.run.app/api/health` returns `"api_key_configured": true` (and `safe_browsing_configured` if you set it up)
 - [ ] Source repo link (public)
 - [ ] Architecture overview (link to `docs/ARCHITECTURE.md` or an exported diagram)
 

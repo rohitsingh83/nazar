@@ -2,7 +2,7 @@
 
 Endpoints
   GET  /                    web UI
-  GET  /healthz             health check
+  GET  /api/health          health check (also /healthz)
   GET  /api/config          app name + model
   GET  /api/scenarios       training scenarios
   POST /api/check           screenshot and/or text -> verdict + Safe Browsing link checks
@@ -116,7 +116,8 @@ def index():
     return FileResponse("static/index.html")
 
 
-@app.get("/healthz")
+@app.get("/api/health")
+@app.get("/healthz", include_in_schema=False)  # Cloud Run can reserve paths ending in "z"
 def healthz():
     return {
         "status": "ok",

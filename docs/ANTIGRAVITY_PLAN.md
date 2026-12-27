@@ -60,7 +60,7 @@ Goal: prove every AI feature works with the REAL Gemini API, using my key in .en
 
 1. Start the app locally (uvicorn app.main:app --port 8080 --env-file .env).
 2. Create scripts/smoke_test.py that calls the running app over HTTP (use httpx) and checks:
-   - GET /healthz returns api_key_configured: true
+   - GET /api/health returns api_key_configured: true
    - POST /api/check with each image in samples/ (base64) in English, and the KYC sample in Hindi and Telugu
    - POST /api/check with a pasted text scam message
    - POST /api/train/stream for "kyc_update": opening message, then one user reply
@@ -193,7 +193,7 @@ My project ID is: <PROJECT_ID>. GEMINI_API_KEY is in .env — export it from the
 without printing it. [Optional: SAFE_BROWSING_API_KEY is also in .env.]
 Ask me before running the deploy, and show me the exact command first.
 After it deploys:
-1. Open /healthz and confirm api_key_configured is true.
+1. Open /api/health and confirm api_key_configured is true.
 2. Run scripts/smoke_test.py against the live URL (add a --base-url option if needed).
 3. Check Cloud Run logs for errors.
 4. Tell me the live URL and anything that failed.
@@ -298,7 +298,7 @@ Start an empty folder, copy only `AGENTS.md` and `docs/ANTIGRAVITY_PLAN.md` into
 ```
 Build Nazar from scratch today, exactly as described in AGENTS.md (sections 1, 2, 4 and 6).
 Work in this order and get each step WORKING and DEPLOYED before the next:
-1. FastAPI app + /healthz + Dockerfile + deploy to Cloud Run (public). Deploy before 11:00.
+1. FastAPI app + /api/health + Dockerfile + deploy to Cloud Run (public). Deploy before 11:00.
 2. /api/check with Gemini structured output (Verdict schema) + simple page with upload,
    verdict card (colour AND words), 1930 helpline. Redeploy.
 3. /api/train/stream (SSE scammer role-play, 3 scenarios first) + /api/train/score + chat UI. Redeploy.
@@ -310,7 +310,7 @@ Use google-genai, model from GEMINI_MODEL, key from Secret Manager. Show me a pl
 ### Both paths — the last hour
 
 - **5:00 PM (28 Dec):** stop adding features for the on-site part. 🤖 *"Run all tests, redeploy, run the smoke test on the live URL, and tell me if anything is broken."*
-- **5:20 PM:** 👤 open the URL in incognito and on your phone. Check `/healthz`.
+- **5:20 PM:** 👤 open the URL in incognito and on your phone. Check `/api/health`.
 - **Evening of 28 Dec / 29 Dec:** keep improving from home if you like, but submit early.
 - **By 29 Dec, 11:59 PM IST (aim for 29 Dec, 8 PM):** 👤 submit the Cloud Run URL, GitHub link and `docs/ARCHITECTURE.md` link.
 

@@ -84,4 +84,4 @@ gcloud run deploy "${SERVICE}" \
 URL="$(gcloud run services describe "${SERVICE}" --region "${REGION}" --format='value(status.url)')"
 echo "==> Deployed: ${URL}"
 echo "==> Health check:"
-curl -fsS "${URL}/healthz" && echo
+curl -fsS "${URL}/api/health" && echo

@@ -68,6 +68,24 @@ Add one in `app/scenarios.py` (plus its Hindi and Telugu title in `static/i18n.j
 - Large photos are shrunk in the browser before upload.
 - Verdicts and scores say their meaning in words as well as colour; keyboard focus is visible.
 
+## Two servers, one app
+
+The page in `static/` is shared. Pick whichever server suits where you deploy:
+
+| Server | Files | Used for |
+|---|---|---|
+| **Node.js** (TypeScript, Express) | `server.ts`, `server/` | Google AI Studio, which publishes to Cloud Run |
+| **Python** (FastAPI) | `app/`, `Dockerfile`, `deploy.sh` | Direct Cloud Run deploys and Antigravity |
+
+Both have the same endpoints, prompts, scenarios and safety rules. If you change a prompt or scenario,
+change it in both; `npm test` fails if they differ.
+
+```bash
+npm install
+npm test                               # no API key needed
+GEMINI_API_KEY=your-key npm run dev    # http://localhost:3000
+```
+
 ## Project layout
 
 ```
@@ -109,7 +127,7 @@ export SAFE_BROWSING_API_KEY=your-key       # optional, turns on the link check
 ```
 
 The script enables the APIs, stores the keys in Secret Manager, deploys a public service named
-`nazar` in `asia-south1` (Mumbai) and checks `/healthz`. Run it again after every change; keys
+`nazar` in `asia-south1` (Mumbai) and checks `/api/health`. Run it again after every change; keys
 you've stored before are reused.
 
 **Getting a Safe Browsing key:** in the Google Cloud console, enable the *Safe Browsing API* for
@@ -134,7 +152,7 @@ The Safe Browsing API is for non-commercial use; a commercial version should use
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/healthz` | — | status, model, which keys are set |
+| GET | `/api/health` | — | status, model, which keys are set |
 | GET | `/api/scenarios` | — | `[{id, title, teaser}]` |
 | POST | `/api/check` | `{text?, image?, language}` | verdict + `links`, `link_checks[]`, `safe_browsing` (`checked` / `no_links` / `unavailable` / `off`) |
 | POST | `/api/train/stream` | `{scenario_id, history[], message?, language}` | SSE: `chunk`, `done`, `error` |
@@ -148,7 +166,7 @@ To start a practice chat, send no history and no message.
 - **429 "Too many requests"**: the per-IP rate limit or Gemini API quota was reached. Wait a minute and try again.
 - **503 "GEMINI_API_KEY is not configured"**: rerun `./deploy.sh` with `GEMINI_API_KEY` exported (or set `GEMINI_API_KEY` in `.env` locally).
 - **502 "The AI is busy right now" / model or quota error**: transient Gemini 429/500/503/timeout (the backend automatically retries once) or your key can't call `GEMINI_MODEL`. Pick an available model from AI Studio and set `GEMINI_MODEL`.
-- **No link check section**: `SAFE_BROWSING_API_KEY` isn't set (`/healthz` shows `safe_browsing_configured`).
+- **No link check section**: `SAFE_BROWSING_API_KEY` isn't set (`/api/health` shows `safe_browsing_configured`).
 - **"Listen" says no voice**: the device has no speech voice for that language; Android and most laptops have Hindi, Telugu varies.
 - **Odd verdicts or a scammer breaking character**: tune `app/prompts.py`.
 

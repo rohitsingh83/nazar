@@ -71,6 +71,9 @@ Since then (plan phases 0, 1, 2A and 3 done):
 - Real timings after the thinking-level change (target: every check under 15 s).
 - Screenshots for the README (plan Phase 4); deploy to **Cloud Run**; GitHub repo; Safe Browsing for real.
 
+- **Second server (27 Dec):** `server.ts` + `server/` is a Node.js copy of `app/` for Google AI Studio.
+  Keep prompts, scenarios and behaviour the same in both; run `npm test` and `npm run lint` as well as pytest.
+
 ## 4. File map
 
 ```
@@ -90,7 +93,7 @@ deploy.sh          one-command Cloud Run deploy (APIs, secrets, deploy, health c
 docs/              ARCHITECTURE.md, DEMO.md, SUBMISSION_CHECKLIST.md, ANTIGRAVITY_PLAN.md
 ```
 
-API: `GET /healthz`, `GET /api/config`, `GET /api/scenarios`, `POST /api/check`,
+API: `GET /api/health`, `GET /api/config`, `GET /api/scenarios`, `POST /api/check`,
 `POST /api/train/stream` (SSE: chunk/done/error), `POST /api/train/score`.
 `language` is always one of `English`, `Hindi`, `Telugu`.
 
@@ -135,6 +138,6 @@ On Windows without `make`, run the underlying commands directly. `deploy.sh` nee
 
 - Real Gemini calls work for Check, Practise and Score in EN, HI and TE.
 - All `samples/` images give sensible verdicts (3 scams → `scam`, delivery SMS → not `scam`).
-- Deployed to Cloud Run; `/healthz` shows `api_key_configured: true`; URL works in incognito and on a phone.
+- Deployed to Cloud Run; `/api/health` shows `api_key_configured: true`; URL works in incognito and on a phone.
 - Public GitHub repo, CI green, README has the live URL and screenshots, no secrets in history.
 - `docs/ARCHITECTURE.md` matches the code; `docs/DEMO.md` rehearsed; backup demo video recorded.
