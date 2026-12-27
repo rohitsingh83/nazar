@@ -124,13 +124,13 @@ test("switches to the backup model and remembers", async () => {
     assert.equal((await call("/api/check", { text: "a" })).status, 200);
     assert.equal((await call("/api/check", { text: "b" })).status, 200);
   });
-  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash", "gemini-4-hydrogen", "gemini-4-hydrogen"]);
+  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]);
 });
 
 test("retries a quick failure once, then switches", async () => {
   const fake = fakeGemini(apiError(503), apiError(503), VERDICT);
   await run(fake, async (call) => assert.equal((await call("/api/check", { text: "a" })).status, 200));
-  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash", "gemini-3.5-flash", "gemini-4-hydrogen"]);
+  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]);
 });
 
 test("a slow or hanging model is not retried", async (t) => {

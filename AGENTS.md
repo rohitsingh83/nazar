@@ -56,7 +56,7 @@ Since then (plan phases 0, 1, 2A and 3 done):
 - Speed: thinking level is set per call (`GEMINI_THINKING`, default `low`; scoring `medium`),
   with automatic fallback if a model rejects it. Before this, a screenshot check took up to 32 s.
 - Backup models: if the main model hits its quota (429) or isn't available (404), calls move on to
-  `GEMINI_FALLBACK_MODELS` (default `gemini-4-hydrogen`), never switching mid-reply.
+  `GEMINI_FALLBACK_MODELS` (default `gemini-3.5-flash-lite,gemini-4-hydrogen`), never switching mid-reply.
   This stretches the free tier; it is not a substitute for billing on judging day.
 - 69 tests pass.
 
@@ -71,6 +71,10 @@ Since then (plan phases 0, 1, 2A and 3 done):
 - Real timings after the thinking-level change (target: every check under 15 s).
 - Screenshots for the README (plan Phase 4); deploy to **Cloud Run**; GitHub repo; Safe Browsing for real.
 
+- **LIVE (27 Dec):** https://nazar-scam-check-204971964417.asia-east1.run.app, published from Google AI Studio
+  (Starter Tier, no billing account), running the Node.js server. To update it: change the code in AI Studio, then Republish.
+- **Model timing (27 Dec, one screenshot each):** `gemini-3.5-flash` 503 overloaded, `gemini-3.5-flash-lite` 2.6 s,
+  `gemini-4-hydrogen` and `gemini-4-helium` over 40 s. Re-measure before changing the order.
 - **Second server (27 Dec):** `server.ts` + `server/` is a Node.js copy of `app/` for Google AI Studio.
   Keep prompts, scenarios and behaviour the same in both; run `npm test` and `npm run lint` as well as pytest.
 

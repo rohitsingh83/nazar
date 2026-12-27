@@ -32,7 +32,7 @@ class Settings:
             model=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash"),
             fallback_models=[
                 m.strip()
-                for m in os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-4-hydrogen").split(",")
+                for m in os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite,gemini-4-hydrogen").split(",")
                 if m.strip()
             ],
             thinking=os.environ.get("GEMINI_THINKING", "low"),
