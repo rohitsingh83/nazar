@@ -20,7 +20,10 @@ export class GeminiResponseError extends Error {}
 const CHECK_MAX_TOKENS = 2048;
 const TRAIN_MAX_TOKENS = 1024;
 const SCORE_MAX_TOKENS = 2048;
-const TIMEOUT_MS = 60_000;
+const FIRST_TIMEOUT_MS = 20_000; // while another model is still left to try
+const LAST_TIMEOUT_MS = 40_000; // for the last model
+const TOTAL_TIMEOUT_MS = 75_000; // for the whole request
+const FAST_FAILURE_MS = 3_000; // only a quick failure is worth retrying on the same model
 const THINKING_LEVELS = ["minimal", "low", "medium", "high"];
 
 const text = (description?: string): Schema => ({ type: Type.STRING, description });
@@ -126,7 +129,7 @@ export class GeminiService {
   constructor(private options: GeminiOptions) {
     this.models = [...new Set(options.models)];
     this.client = options.client ??
-      new GoogleGenAI({ apiKey: options.apiKey, httpOptions: { timeout: TIMEOUT_MS } });
+      new GoogleGenAI({ apiKey: options.apiKey });
   }
 
   private modelsToTry(): string[] {
@@ -140,28 +143,39 @@ export class GeminiService {
     return { thinkingConfig: { thinkingLevel: value.toUpperCase() as never } };
   }
 
-  /** Runs `call` on each model: one retry per model, then the next. `canSwitch` stops a change mid-reply. */
-  private async withModels<T>(call: (model: string) => Promise<T>, canSwitch = () => true): Promise<T> {
+  /** Runs `call` on each model until one answers. A quick failure gets one retry; a slow failure or a
+   *  timeout moves straight to the next model. `canSwitch` stops a change in the middle of a reply. */
+  private async withModels<T>(
+    call: (model: string, httpOptions: { timeout: number }) => Promise<T>, canSwitch = () => true,
+  ): Promise<T> {
+    const deadline = Date.now() + TOTAL_TIMEOUT_MS;
+    const models = this.modelsToTry();
     let last: unknown;
-    for (const model of this.modelsToTry()) {
+    for (const [index, model] of models.entries()) {
       let retried = false;
       for (;;) {
+        const started = Date.now();
+        const limit = index < models.length - 1 ? FIRST_TIMEOUT_MS : LAST_TIMEOUT_MS;
+        const timeout = Math.min(limit, deadline - started);
+        if (timeout < 1000) throw last ?? new GeminiResponseError("AI took too long to answer. Please try again.");
         try {
-          return await call(model);
+          return await call(model, { timeout });
         } catch (err) {
+          const elapsed = Date.now() - started;
+          const timedOut = status(err) === undefined && elapsed >= timeout - 100;
           if (!canSwitch()) throw err;
           if (!this.noThinking.has(model) && isThinkingRejected(err)) {
             this.noThinking.add(model); // try this model again without the thinking setting
             continue;
           }
-          if (isRetryable(err) && !retried) {
+          if (isRetryable(err) && !retried && elapsed < FAST_FAILURE_MS) {
             retried = true;
             await sleep(this.options.retryDelayMs ?? 800);
             continue;
           }
-          if (!isUnavailable(err) && !isRetryable(err)) throw err;
+          if (!timedOut && !isUnavailable(err) && !isRetryable(err)) throw err;
           this.skipUntil.set(model, Date.now() + cooldownMs(err));
-          console.warn(`model ${model} unavailable (${status(err)}); trying the next model`);
+          console.warn(`model ${model} unavailable (${timedOut ? "timeout" : status(err)}, ${elapsed} ms)`);
           last = err;
           break;
         }
@@ -171,11 +185,12 @@ export class GeminiService {
   }
 
   private async json(system: string, schema: Schema, maxOutputTokens: number, thinking: string, contents: Content[]) {
-    const response = await this.withModels((model) =>
+    const response = await this.withModels((model, httpOptions) =>
       this.client.models.generateContent({
         model,
         contents,
         config: {
+          httpOptions,
           systemInstruction: system,
           responseMimeType: "application/json",
           responseSchema: schema,
@@ -203,11 +218,12 @@ export class GeminiService {
     if (reply) turns.push({ role: "user", text: reply });
     const contents = turns.map((t) => ({ role: t.role, parts: [{ text: t.text }] }));
     let sent = false;
-    await this.withModels(async (model) => {
+    await this.withModels(async (model, httpOptions) => {
       const stream = await this.client.models.generateContentStream({
         model,
         contents,
         config: {
+          httpOptions,
           systemInstruction: trainPrompt(scenario, language),
           maxOutputTokens: TRAIN_MAX_TOKENS,
           ...this.thinkingConfig(model, this.options.thinking),

@@ -127,6 +127,31 @@ test("switches to the backup model and remembers", async () => {
   assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash", "gemini-4-hydrogen", "gemini-4-hydrogen"]);
 });
 
+test("retries a quick failure once, then switches", async () => {
+  const fake = fakeGemini(apiError(503), apiError(503), VERDICT);
+  await run(fake, async (call) => assert.equal((await call("/api/check", { text: "a" })).status, 200));
+  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash", "gemini-3.5-flash", "gemini-4-hydrogen"]);
+});
+
+test("a slow or hanging model is not retried", async (t) => {
+  const slow = (ms: number, err: Error) => { t.mock.timers.tick(ms); return err; };
+  for (const [ms, err] of [[5_000, apiError(503)], [20_000, new Error("aborted")]] as const) {
+    t.mock.timers.enable({ apis: ["Date"], now: 1 });
+    const used: string[] = [];
+    const generateContent = async ({ model, config }: any) => {
+      used.push(`${model} ${config.httpOptions.timeout}`);
+      if (used.length === 1) throw slow(ms, err);
+      return { text: JSON.stringify(VERDICT) };
+    };
+    const service = new GeminiService({
+      apiKey: "k", models: ["a", "b"], thinking: "low", scoreThinking: "low", client: { models: { generateContent } } as any,
+    });
+    assert.equal((await service.check("hi", null, "English")).risk, "scam");
+    assert.deepEqual(used, ["a 20000", "b 40000"]);
+    t.mock.timers.reset();
+  }
+});
+
 test("drops the thinking setting if a model rejects it", async () => {
   const fake = fakeGemini(apiError(400, "Thinking level is not supported"), VERDICT);
   await run(fake, async (call) => assert.equal((await call("/api/check", { text: "a" })).status, 200));
