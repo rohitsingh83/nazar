@@ -1,5 +1,6 @@
 {
   "name": "Nazar",
   "description": "Keeps an eye out for scams: check a suspicious message, then practise against an AI scammer.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
