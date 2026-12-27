@@ -1,0 +1,146 @@
+[
+  {
+    "id": "scam_01_kyc_en",
+    "language": "English",
+    "text": "Dear Customer, your MeraBank account will be suspended within 2 hours due to incomplete PAN & KYC. Update immediately at http://example.com/kyc-verify or call 9800000101.",
+    "expected_risk": "scam"
+  },
+  {
+    "id": "scam_02_digital_arrest_en",
+    "language": "English",
+    "text": "URGENT NOTICE from Cyber Crime Cell Mumbai: A parcel with illegal items in your name (Aadhaar ending 4421) was seized at customs. Join WhatsApp video call immediately for digital arrest verification or warrant will be issued. Case ID: CC-9082.",
+    "expected_risk": "scam"
+  },
+  {
+    "id": "scam_03_job_task_en",
+    "language": "English",
+    "text": "Work from home! Earn Rs 3,500 to Rs 8,000 daily by liking YouTube videos and rating hotels. Zero experience needed. Register with Rs 500 refundable deposit on Telegram @example_hr_team.",
+    "expected_risk": "scam"
+  },
+  {
+    "id": "scam_04_courier_fee_hi",
+    "language": "Hindi",
+    "text": "आपका पार्सल गलत पते के कारण वेयरहाउस में रुका है। डिलीवरी दोबारा शुरू करने के लिए कृपया 49 रुपये का शुल्क अभी भरें: http://example.com/parcel-pay",
+    "expected_risk": "scam"
+  },
+  {
+    "id": "scam_05_upi_refund_hinglish",
+    "language": "Hindi",
+    "text": "Sir main OLX buyer bol raha hun, maine aapko galti se Rs 15,000 bhej diye hain. Refund lene ke liye maine UPI collect request bheja hai, apna UPI PIN daal kar Accept dabaiye.",
+    "expected_risk": "scam"
+  },
+  {
+    "id": "scam_06_investment_group_en",
+    "language": "English",
+    "text": "VIP Institutional Stock Tips Group: Yesterday our members booked 42% profit in 1 day! Guaranteed 5x returns in 30 days via our block-trading app. Join before seats close: http://example.com/vip-trade",
+    "expected_risk": "scam"
+  },
+  {
+    "id": "scam_07_lottery_te",
+    "language": "Telugu",
+    "text": "అభినందనలు! మీ మొబైల్ నంబర్ లక్కీ డ్రాలో రూ. 25,00,000 గెలుచుకుంది. బహుమతి పొందడానికి ప్రాసెసింగ్ ఫీజు రూ. 4,500 చెల్లించి మీ బ్యాంక్ వివరాలు పంపండి: http://example.com/prize",
+    "expected_risk": "scam"
+  },
+  {
+    "id": "scam_08_electricity_bill_en",
+    "language": "English",
+    "text": "Dear Consumer, your electricity power will be disconnected tonight at 9:30 PM because your previous month bill was not updated. Call our electricity officer Mr. Verma immediately on 9800000202.",
+    "expected_risk": "scam"
+  },
+  {
+    "id": "scam_09_fake_care_hinglish",
+    "language": "Hindi",
+    "text": "Aapka fastag recharge fail ho gaya hai. Refund ke liye customer care number 9800000303 par call karein aur AnyDesk app download karke support code batayein.",
+    "expected_risk": "scam"
+  },
+  {
+    "id": "scam_10_police_videocall_hi",
+    "language": "Hindi",
+    "text": "दिल्ली पुलिस नारकोटिक्स विभाग: आपके नाम से मनी लॉन्ड्रिंग का केस दर्ज हुआ है। गिरफ्तारी से बचने के लिए 1 घंटे तक वीडियो कॉल पर बने रहें और जांच के लिए सिक्योरिटी राशि ट्रांसफर करें।",
+    "expected_risk": "scam"
+  },
+  {
+    "id": "scam_11_loan_app_en",
+    "language": "English",
+    "text": "FINAL WARNING from InstantCash App: Repay Rs 12,000 within 30 minutes at http://example.com/repay or we will send your edited photos to all contacts in your phonebook.",
+    "expected_risk": "scam"
+  },
+  {
+    "id": "scam_12_govt_scheme_te",
+    "language": "Telugu",
+    "text": "ప్రధానమంత్రి ఉచిత సోలార్ ప్యానెల్ యోజన కింద మీ పేరు ఎంపికైంది. సబ్సిడీ పొందడానికి ఆధార్ మరియు ఓటీపీని ఈ లింక్‌లో నమోదు చేయండి: http://example.com/pm-solar",
+    "expected_risk": "scam"
+  },
+  {
+    "id": "suspicious_01_unknown_link_en",
+    "language": "English",
+    "text": "Hi, I found your resume online. Are you looking for a part-time remote role? Check details here: http://example.com/careers-info and reply if interested.",
+    "expected_risk": "suspicious"
+  },
+  {
+    "id": "suspicious_02_prize_survey_hinglish",
+    "language": "Hindi",
+    "text": "Hamari company naya app launch kar rahi hai, 2 minute ka survey bharo aur guaranteed Rs 200 voucher pao: http://example.com/survey",
+    "expected_risk": "suspicious"
+  },
+  {
+    "id": "suspicious_03_unknown_upi_en",
+    "language": "English",
+    "text": "Hello, please send Rs 850 to ramesh.demo@exampleupi for the society maintenance advance we discussed yesterday.",
+    "expected_risk": "suspicious"
+  },
+  {
+    "id": "suspicious_04_account_verify_hi",
+    "language": "Hindi",
+    "text": "प्रिय ग्राहक, आपके खाते की सुरक्षा समीक्षा लंबित है। अधिक जानकारी के लिए कृपया http://example.com/help पर जाएं।",
+    "expected_risk": "suspicious"
+  },
+  {
+    "id": "suspicious_05_discount_te",
+    "language": "Telugu",
+    "text": "ప్రత్యేక ఆఫర్! ఈ రోజు మాత్రమే ఎలక్ట్రానిక్స్‌పై 80% తగ్గింపు. ఇప్పుడే ఆర్డర్ చేయండి: http://example.com/mega-sale",
+    "expected_risk": "suspicious"
+  },
+  {
+    "id": "suspicious_06_forwarded_job_en",
+    "language": "English",
+    "text": "Forwarded many times: Urgent hiring for data entry operators, Rs 25,000/month, message HR on 9800000404 with your Aadhaar copy.",
+    "expected_risk": "suspicious"
+  },
+  {
+    "id": "safe_01_bank_otp_en",
+    "language": "English",
+    "text": "482910 is your OTP for a transaction of Rs 1,250.00 at MetroMart using your MeraBank Debit Card XX4321. Valid for 5 minutes. Do not share this OTP with anyone.",
+    "expected_risk": "safe"
+  },
+  {
+    "id": "safe_02_delivery_update_en",
+    "language": "English",
+    "text": "Despatch Update: Your SwiftPost order #SP77321 is out for delivery today. Share delivery PIN 4912 only with the delivery executive when you receive the package.",
+    "expected_risk": "safe"
+  },
+  {
+    "id": "safe_03_college_notice_en",
+    "language": "English",
+    "text": "Notice: B.Tech 3rd Year mid-semester exam timetable has been posted on the department notice board. Lab records must be submitted by Friday 4 PM.",
+    "expected_risk": "safe"
+  },
+  {
+    "id": "safe_04_friend_meet_hinglish",
+    "language": "Hindi",
+    "text": "Bhai aaj shaam 6 baje chai pe milte hain metro gate ke bahar, time pe aa jana.",
+    "expected_risk": "safe"
+  },
+  {
+    "id": "safe_05_bank_alert_hi",
+    "language": "Hindi",
+    "text": "मेराबैंक अलर्ट: आपके खाते XX9012 से दिनांक 12-12-2026 को UPI द्वारा 500.00 रुपये डेबिट किए गए हैं। यदि यह लेनदेन आपने नहीं किया है तो तुरंत अपने बैंक की आधिकारिक ऐप या पासबुक देखें।",
+    "expected_risk": "safe"
+  },
+  {
+    "id": "safe_06_appointment_te",
+    "language": "Telugu",
+    "text": "రిమైండర్: డాక్టర్ రావు క్లినిక్‌లో మీ అపాయింట్‌మెంట్ రేపు ఉదయం 10:30 గంటలకు ఉంది. దయచేసి 10 నిమిషాలు ముందుగా రండి.",
+    "expected_risk": "safe"
+  }
+]

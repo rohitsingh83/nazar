@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nazar</title>
+  <meta name="description" content="Nazar keeps an eye out for scams: check a suspicious message in seconds, then practise spotting scams against an AI scammer." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧿</text></svg>" />
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="/static/i18n.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo" aria-hidden="true">🧿</span>
+      <div>
+        <h1 id="app-name">Nazar</h1>
+        <small data-i18n="tagline">Keeps an eye out for scams</small>
+      </div>
+    </div>
+    <label class="lang">
+      <span data-i18n="language">Language</span>
+      <select id="language">
+        <option value="English">English</option>
+        <option value="Hindi">हिन्दी</option>
+        <option value="Telugu">తెలుగు</option>
+      </select>
+    </label>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-check" aria-selected="true" aria-controls="view-check" data-view="check" data-i18n="tab_check">Check a message</button>
+    <button role="tab" id="tab-train" aria-selected="false" aria-controls="view-train" data-view="train" data-i18n="tab_train">Practise</button>
+  </nav>
+
+  <main>
+    <!-- ================= CHECK ================= -->
+    <section id="view-check" class="view" role="tabpanel" aria-labelledby="tab-check">
+      <p class="intro" data-i18n="check_intro">Got a message that feels off? Add a screenshot or paste it below.</p>
+      <form id="check-form">
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden />
+          <span id="drop-text" data-i18n="drop">📷 Tap to add a screenshot, or drop it here</span>
+          <img id="drop-img" alt="Screenshot to check" hidden />
+        </label>
+        <button type="button" id="remove-image" class="link-btn" data-i18n="remove_image" hidden>Remove screenshot</button>
+        <textarea id="check-text" rows="4" data-i18n-placeholder="check_placeholder" placeholder="…or paste the message, link or UPI ID here"></textarea>
+        <button type="submit" id="check-btn" class="primary" data-i18n="check_btn">Check it</button>
+      </form>
+
+      <div id="verdict" aria-live="polite" hidden></div>
+    </section>
+
+    <!-- ================= TRAIN ================= -->
+    <section id="view-train" class="view" role="tabpanel" aria-labelledby="tab-train" hidden>
+      <div id="train-pick">
+        <p class="intro" data-i18n="train_intro">Chat with an AI scammer and see if you can spot the tricks. Everything here is fake.</p>
+        <div id="scenario-grid" class="grid"></div>
+      </div>
+
+      <div id="train-chat" hidden>
+        <div class="chat-head">
+          <button type="button" id="back" class="link-btn" data-i18n="back">← Scenarios</button>
+          <h2 id="chat-title"></h2>
+          <button type="button" id="end-btn" class="secondary" data-i18n="end_btn">End &amp; score me</button>
+        </div>
+        <p class="warning" data-i18n="warning">Practice only. Never type real OTPs, PINs, card or account numbers, even here.</p>
+        <div id="chat" aria-live="polite"></div>
+        <form id="reply-form" class="reply">
+          <textarea id="reply" rows="1" data-i18n-placeholder="reply_placeholder" placeholder="Reply as you would in real life…"></textarea>
+          <button type="submit" id="reply-btn" class="primary" data-i18n="send">Send</button>
+        </form>
+      </div>
+
+      <div id="scorecard" aria-live="polite" hidden></div>
+    </section>
+  </main>
+
+  <footer>
+    <p id="footer-help"></p>
+    <small id="model-name"></small>
+  </footer>
+</body>
+</html>
