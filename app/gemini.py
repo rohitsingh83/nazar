@@ -48,7 +48,9 @@ def _cooldown_seconds(exc: Exception) -> float:
     if getattr(exc, "code", None) == 404:
         return 6 * 3600
     text = str(exc).lower()
-    return 3600 if ("per day" in text or "perday" in text or "daily" in text) else 60
+    if "per day" in text or "perday" in text or "daily" in text:
+        return 3600
+    return 8 if getattr(exc, "code", None) in (500, 503) else 60  # an overload is usually over in seconds
 
 
 def _is_thinking_rejected(exc: Exception) -> bool:

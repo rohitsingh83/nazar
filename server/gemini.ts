@@ -21,7 +21,7 @@ export class GeminiResponseError extends Error {}
 const CHECK_MAX_TOKENS = 2048;
 const TRAIN_MAX_TOKENS = 1024;
 const SCORE_MAX_TOKENS = 2048;
-const FIRST_TIMEOUT_MS = 20_000; // while another model is still left to try
+const FIRST_TIMEOUT_MS = 15_000; // while another model is still left to try
 const LAST_TIMEOUT_MS = 40_000; // for the last model
 const TOTAL_TIMEOUT_MS = 75_000; // for the whole request
 const FAST_FAILURE_MS = 3_000; // only a quick failure is worth retrying on the same model
@@ -74,9 +74,13 @@ const status = (err: unknown) => (err as { status?: number })?.status;
 const message = (err: unknown) => String((err as Error)?.message ?? err).toLowerCase();
 const isUnavailable = (err: unknown) => [404, 429].includes(status(err) ?? 0);
 const isRetryable = (err: unknown) => [429, 500, 503, 504].includes(status(err) ?? 0);
+const isOverloaded = (err: unknown) => [500, 503].includes(status(err) ?? 0);
 const isThinkingRejected = (err: unknown) => status(err) === 400 && message(err).includes("thinking");
 const cooldownMs = (err: unknown) =>
-  status(err) === 404 ? 6 * 3600_000 : /per ?day|daily/.test(message(err)) ? 3600_000 : 60_000;
+  status(err) === 404 ? 6 * 3600_000
+    : /per ?day|daily/.test(message(err)) ? 3600_000
+    : isOverloaded(err) ? 8_000 // usually over in seconds, so come back soon
+    : 60_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Hide digit runs (OTPs, PINs, card and phone numbers) before they leave the server. */
@@ -174,7 +178,7 @@ export class GeminiService {
     call: (model: string, httpOptions: { timeout: number }) => Promise<T>, canSwitch = () => true,
   ): Promise<T> {
     const deadline = Date.now() + TOTAL_TIMEOUT_MS;
-    const models = this.modelsToTry();
+    const models = [...this.modelsToTry()];
     let last: unknown;
     for (const [index, model] of models.entries()) {
       let retried = false;
@@ -202,6 +206,8 @@ export class GeminiService {
           this.skipUntil.set(model, Date.now() + cooldownMs(err));
           console.warn(`model ${model} unavailable (${timedOut ? "timeout" : status(err)}, ${elapsed} ms)`);
           last = err;
+          // The main model was only overloaded: give it one more chance after the backups.
+          if (index === 0 && models.length > 1 && isOverloaded(err)) models.push(model);
           break;
         }
       }

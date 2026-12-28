@@ -157,18 +157,18 @@ test("switches to the backup model and remembers", async () => {
     assert.equal((await call("/api/check", { text: "a" })).status, 200);
     assert.equal((await call("/api/check", { text: "b" })).status, 200);
   });
-  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash"]);
+  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite"]);
 });
 
 test("retries a quick failure once, then switches", async () => {
   const fake = fakeGemini(apiError(503), apiError(503), VERDICT);
   await run(fake, async (call) => assert.equal((await call("/api/check", { text: "a" })).status, 200));
-  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.5-flash"]);
+  assert.deepEqual(fake.calls.map((c) => c.model), ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]);
 });
 
 test("a slow or hanging model is not retried", async (t) => {
   const slow = (ms: number, err: Error) => { t.mock.timers.tick(ms); return err; };
-  for (const [ms, err] of [[5_000, apiError(503)], [20_000, new Error("aborted")]] as const) {
+  for (const [ms, err, limit] of [[5_000, apiError(503), 15_000], [15_000, new Error("aborted"), 40_000]] as const) {
     t.mock.timers.enable({ apis: ["Date"], now: 1 });
     const used: string[] = [];
     const generateContent = async ({ model, config }: any) => {
@@ -180,7 +180,7 @@ test("a slow or hanging model is not retried", async (t) => {
       apiKey: "k", models: ["a", "b"], thinking: "low", scoreThinking: "low", client: { models: { generateContent } } as any,
     });
     assert.equal((await service.check("hi", null, "English")).risk, "scam");
-    assert.deepEqual(used, ["a 20000", "b 40000"]);
+    assert.deepEqual(used, ["a 15000", `b ${limit}`]);
     t.mock.timers.reset();
   }
 });
@@ -225,4 +225,12 @@ test("rate limit", () => run(fakeGemini(VERDICT), async (call) => {
 test("links and number hiding", () => {
   assert.deepEqual(extractUrls("Pay at bit.example.com/x, mail a@b.com or see https://t.co/a."), ["bit.example.com/x", "https://t.co/a"]);
   assert.equal(redactNumbers("OTP १२३४ and 12"), "OTP [number hidden] and 12");
+});
+
+test("an overloaded main model gets another chance after the backups", async () => {
+  const fake = fakeGemini(apiError(503), apiError(503), apiError(404), VERDICT);
+  await run(fake, async (call) => {
+    assert.equal((await call("/api/check", { text: "x" })).status, 200);
+  }, { GEMINI_MODEL: "main", GEMINI_FALLBACK_MODELS: "backup" });
+  assert.deepEqual(fake.calls.map((c) => c.model), ["main", "main", "backup", "main"]);
 });

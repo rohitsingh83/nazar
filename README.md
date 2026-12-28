@@ -23,7 +23,7 @@ Everything works in **English, हिन्दी and తెలుగు**: the 
 **Working on this with an AI agent?** Start with [AGENTS.md](AGENTS.md) and the step-by-step [docs/ANTIGRAVITY_PLAN.md](docs/ANTIGRAVITY_PLAN.md).
 
 Built for Gemini 4 Sprints, Hyderabad (Finance track) with the Gemini API, Google AI Studio and Cloud Run.
-The live app uses `gemini-3.5-flash-lite` first, with `gemini-3.5-flash` and `gemini-4-hydrogen` as backups.
+The live app uses `gemini-3.5-flash-lite` first, with `gemini-3.1-flash-lite`, `gemini-3.5-flash` and `gemini-4-hydrogen` as backups.
 
 **Timeline:** the first version (Check, Practise, scorecard, three languages) was prepared before the event.
 On 28 December: the new design and living eye, marked tricks, practice based on the checked scam, practice
@@ -87,7 +87,7 @@ The page in `static/` is shared. Pick whichever server suits where you deploy:
 
 Both have the same endpoints, prompts, scenarios and safety rules. If you change a prompt or scenario,
 change it in both; `npm test` fails if they differ. One difference: the Node.js server gives up on a slow
-model sooner (20 seconds, then the next model), because that is the one running live.
+model sooner (15 seconds, then the next model), because that is the one running live.
 
 ```bash
 npm install
@@ -149,7 +149,7 @@ The Safe Browsing API is for non-commercial use; a commercial version should use
 |---|---|---|
 | `GEMINI_API_KEY` | — | API key (from Secret Manager on Cloud Run) |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Any model your key can call |
-| `GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash,gemini-4-hydrogen` | Backup models tried in order when the main model hits its quota (429) or isn't available (404); a failed model is skipped for 1 min (per-minute quota), 1 h (daily quota) or 6 h (missing). Empty = no backups |
+| `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite,gemini-3.5-flash,gemini-4-hydrogen` | Backup models tried in order when the main model hits its quota (429) or isn't available (404); a failed model is skipped for 1 min (per-minute quota), 1 h (daily quota) or 6 h (missing). Empty = no backups |
 | `GEMINI_THINKING` | `low` | Thinking level for Check and the scammer chat (`minimal`/`low`/`medium`/`high`/`off`); lower is faster |
 | `GEMINI_THINKING_SCORE` | `medium` | Thinking level for scoring |
 | `SAFE_BROWSING_API_KEY` | — | Optional; turns on the link check |

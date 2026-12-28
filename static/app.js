@@ -341,7 +341,7 @@ function renderTrap(v) {
     shown.forEach((m, i) => {
       const [y1, x1, y2, x2] = m.box.map((n) => n / 10);
       const box = el("div", { class: "trap-box" }, number(i));
-      box.style.cssText = `top:${y1}%;left:${x1}%;height:${y2 - y1}%;width:${x2 - x1}%;animation-delay:${i * 0.25 + 0.3}s`;
+      box.style.cssText = `top:calc(${y1}% - 5px);left:calc(${x1}% - 5px);height:calc(${y2 - y1}% + 10px);width:calc(${x2 - x1}% + 10px);animation-delay:${i * 0.25 + 0.3}s`;
       picture.append(box);
     });
   } else {
