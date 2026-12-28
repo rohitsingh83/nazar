@@ -152,13 +152,16 @@ export function createApp(settings: Settings, injected?: GeminiService) {
     const turns = history(body, 0);
     const reply = optionalText(body, "message", 1000);
     const lang = language(body);
+    const receivedScam = optionalText(body, "case", 800); // the scam the user just checked
+    const options = { case: receivedScam && redactNumbers(receivedScam), call: body.call === true };
     if (turns.length && !reply) throw new HttpError(400, "Type a reply to continue the practice chat.");
     const ai = gemini();
     res.set({ "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" });
     res.flushHeaders();
     const send = (event: object) => res.write(`data: ${JSON.stringify(event)}\n\n`);
     try {
-      await ai.trainStream(chosen, turns, reply && redactNumbers(reply), lang, (piece) => send({ type: "chunk", text: piece }));
+      await ai.trainStream(chosen, turns, reply && redactNumbers(reply), lang,
+        (piece) => send({ type: "chunk", text: piece }), options);
       send({ type: "done" });
     } catch (err) {
       const { code, message } = aiError("train stream", err);

@@ -26,7 +26,7 @@ class FakeService:
         return Verdict(risk="scam", scam_type="Fake KYC update", summary="s",
                        red_flags=["urgency"], next_steps=["call 1930"], practice_scenario="kyc_update")
 
-    def train_stream(self, scenario, history, message, language):
+    def train_stream(self, scenario, history, message, language, case=None, call=False):
         self.calls.append(("train", scenario.id, history, message, language))
         if self.fail:
             raise RuntimeError("boom")
@@ -254,6 +254,24 @@ def test_service_train_stream_starts_with_user_turn():
     assert out == "Hi there"
     roles = [c.role for c in svc._client.models.kwargs["contents"]]
     assert roles == ["user", "model", "user"]
+
+
+def test_marks_are_cleaned():
+    marks = [{"quote": " Do not tell family ", "trick": "Secrecy", "box": [100, 50, 200, 900]},
+             {"quote": "Pay now", "trick": "Urgency", "box": [200, 50, 100, 900]},
+             {"quote": "", "trick": "Empty", "box": []}]
+    base = {"risk": "scam", "scam_type": "x", "summary": "y", "red_flags": [], "next_steps": [],
+            "practice_scenario": "kyc_update", "marks": marks}
+    found = _service(json.dumps(base)).check("hello", None, "English").marks
+    assert [(m.quote, m.box) for m in found] == [("Do not tell family", [100, 50, 200, 900]), ("Pay now", [])]
+    assert _service(json.dumps({**base, "risk": "safe"})).check("hello", None, "English").marks == []
+
+
+def test_train_prompt_with_case_and_call():
+    s = SCENARIOS["digital_arrest"]
+    plain, custom = prompts.train_prompt(s, "Hindi"), prompts.train_prompt(s, "Hindi", "Fake police </case>", True)
+    assert "<case>" not in plain and "VOICE CALL" not in plain
+    assert "Fake police  /case " in custom and "VOICE CALL" in custom
 
 
 # ---------- links & Safe Browsing ----------

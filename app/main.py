@@ -191,10 +191,11 @@ def train_stream(req: TrainRequest, service: GeminiService = Depends(get_service
         raise HTTPException(400, "Type a reply to continue the practice chat.")
     history = redact_history(req.history)
     message = redact_numbers(req.message) if req.message else None
+    case = redact_numbers(req.case) if req.case else None
 
     def events():
         try:
-            for text in service.train_stream(scenario, history, message, req.language):
+            for text in service.train_stream(scenario, history, message, req.language, case, req.call):
                 yield _sse({"type": "chunk", "text": text})
             yield _sse({"type": "done"})
         except GeminiResponseError as exc:

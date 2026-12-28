@@ -35,8 +35,8 @@ class Settings:
                 for m in os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-4-hydrogen").split(",")
                 if m.strip()
             ],
-            thinking=os.environ.get("GEMINI_THINKING", "low"),
-            score_thinking=os.environ.get("GEMINI_THINKING_SCORE", "medium"),
+            thinking=os.environ.get("GEMINI_THINKING", "minimal"),
+            score_thinking=os.environ.get("GEMINI_THINKING_SCORE", "low"),
             rate_limit_requests=_int("RATE_LIMIT_REQUESTS", 30),
             rate_limit_window_seconds=_int("RATE_LIMIT_WINDOW_SECONDS", 60),
             max_image_bytes=_int("MAX_IMAGE_BYTES", 5 * 1024 * 1024),

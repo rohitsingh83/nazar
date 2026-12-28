@@ -2,84 +2,163 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Nazar</title>
-  <meta name="description" content="Nazar keeps an eye out for scams: check a suspicious message in seconds, then practise spotting scams against an AI scammer." />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧿</text></svg>" />
-  <link rel="stylesheet" href="/static/style.css" />
-  <script src="/static/i18n.js" defer></script>
-  <script src="/static/app.js" defer></script>
+  <meta name="description" content="Nazar keeps an eye out for scams: check a suspicious message in seconds, then practise beating that same scam against an AI scammer." />
+  <meta name="theme-color" content="#1236C9" />
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="/static/manifest.webmanifest" />
+  <link rel="preload" href="/static/fonts/baloo-2-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/static/style.css?v=10" />
+  <script src="/static/i18n.js?v=10" defer></script>
+  <script src="/static/app.js?v=10" defer></script>
 </head>
-<body>
-  <header>
-    <div class="brand">
-      <span class="logo" aria-hidden="true">🧿</span>
-      <div>
+<body data-state="idle">
+  <div class="shell">
+    <!-- ================= THE EYE: shows what Nazar is doing and what it found ================= -->
+    <header class="hero">
+      <div class="topbar">
         <h1 id="app-name">Nazar</h1>
-        <small data-i18n="tagline">Keeps an eye out for scams</small>
-      </div>
-    </div>
-    <label class="lang">
-      <span data-i18n="language">Language</span>
-      <select id="language">
-        <option value="English">English</option>
-        <option value="Hindi">हिन्दी</option>
-        <option value="Telugu">తెలుగు</option>
-      </select>
-    </label>
-  </header>
-
-  <nav class="tabs" role="tablist">
-    <button role="tab" id="tab-check" aria-selected="true" aria-controls="view-check" data-view="check" data-i18n="tab_check">Check a message</button>
-    <button role="tab" id="tab-train" aria-selected="false" aria-controls="view-train" data-view="train" data-i18n="tab_train">Practise</button>
-  </nav>
-
-  <main>
-    <!-- ================= CHECK ================= -->
-    <section id="view-check" class="view" role="tabpanel" aria-labelledby="tab-check">
-      <p class="intro" data-i18n="check_intro">Got a message that feels off? Add a screenshot or paste it below.</p>
-      <form id="check-form">
-        <label class="drop" id="drop">
-          <input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden />
-          <span id="drop-text" data-i18n="drop">📷 Tap to add a screenshot, or drop it here</span>
-          <img id="drop-img" alt="Screenshot to check" hidden />
-        </label>
-        <button type="button" id="remove-image" class="link-btn" data-i18n="remove_image" hidden>Remove screenshot</button>
-        <textarea id="check-text" rows="4" data-i18n-placeholder="check_placeholder" placeholder="…or paste the message, link or UPI ID here"></textarea>
-        <button type="submit" id="check-btn" class="primary" data-i18n="check_btn">Check it</button>
-      </form>
-
-      <div id="verdict" aria-live="polite" hidden></div>
-    </section>
-
-    <!-- ================= TRAIN ================= -->
-    <section id="view-train" class="view" role="tabpanel" aria-labelledby="tab-train" hidden>
-      <div id="train-pick">
-        <p class="intro" data-i18n="train_intro">Chat with an AI scammer and see if you can spot the tricks. Everything here is fake.</p>
-        <div id="scenario-grid" class="grid"></div>
-      </div>
-
-      <div id="train-chat" hidden>
-        <div class="chat-head">
-          <button type="button" id="back" class="link-btn" data-i18n="back">← Scenarios</button>
-          <h2 id="chat-title"></h2>
-          <button type="button" id="end-btn" class="secondary" data-i18n="end_btn">End &amp; score me</button>
+        <div class="controls">
+          <button type="button" id="size-toggle" class="size-btn" aria-pressed="false">A+</button>
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button type="button" class="lang-btn" data-lang="English" lang="en" aria-pressed="true">English</button>
+            <button type="button" class="lang-btn" data-lang="Hindi" lang="hi" aria-pressed="false">हिन्दी</button>
+            <button type="button" class="lang-btn" data-lang="Telugu" lang="te" aria-pressed="false">తెలుగు</button>
+          </div>
         </div>
-        <p class="warning" data-i18n="warning">Practice only. Never type real OTPs, PINs, card or account numbers, even here.</p>
-        <div id="chat" aria-live="polite"></div>
-        <form id="reply-form" class="reply">
-          <textarea id="reply" rows="1" data-i18n-placeholder="reply_placeholder" placeholder="Reply as you would in real life…"></textarea>
-          <button type="submit" id="reply-btn" class="primary" data-i18n="send">Send</button>
-        </form>
       </div>
+      <div class="hero-main">
+        <svg id="eye" class="eye" viewBox="0 0 200 200" aria-hidden="true">
+          <circle class="eye-rim" cx="100" cy="100" r="98" />
+          <circle class="eye-white" cx="100" cy="100" r="67" />
+          <g id="iris">
+            <circle class="eye-iris" cx="100" cy="100" r="44" />
+            <circle class="eye-pupil" cx="100" cy="100" r="22" />
+            <circle class="eye-glint" cx="90" cy="89" r="6.5" />
+          </g>
+          <path class="eye-shine" d="M34 62A76 76 0 0 1 72 29" />
+        </svg>
+        <div class="hero-text" aria-live="polite">
+          <p id="hero-title" class="hero-title"></p>
+          <p id="hero-sub" class="hero-sub"></p>
+        </div>
+      </div>
+    </header>
 
-      <div id="scorecard" aria-live="polite" hidden></div>
-    </section>
-  </main>
+    <div class="content">
+      <nav class="tabs" role="tablist">
+        <button role="tab" id="tab-check" aria-selected="true" aria-controls="view-check" data-view="check">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 5 5"/></svg>
+          <span data-i18n="tab_check">Check</span>
+        </button>
+        <button role="tab" id="tab-train" aria-selected="false" aria-controls="view-train" data-view="train">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg>
+          <span data-i18n="tab_train">Practise</span>
+        </button>
+        <button role="tab" id="tab-help" aria-selected="false" aria-controls="view-help" data-view="help">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a3 3 0 0 1-3 3A16 16 0 0 1 3 6a3 3 0 0 1 3-3z"/></svg>
+          <span data-i18n="tab_help">I paid</span>
+        </button>
+      </nav>
 
-  <footer>
-    <p id="footer-help"></p>
-    <small id="model-name"></small>
-  </footer>
+      <main>
+        <!-- ================= CHECK ================= -->
+        <section id="view-check" class="view" role="tabpanel" aria-labelledby="tab-check">
+          <form id="check-form">
+            <div class="composer" id="drop">
+              <textarea id="check-text" rows="4" data-i18n-placeholder="check_placeholder" data-i18n-label="check_placeholder"></textarea>
+              <div class="preview-wrap" id="preview-wrap" hidden>
+                <img id="drop-img" alt="Screenshot to check" />
+                <button type="button" id="remove-image" class="text-btn" data-i18n="remove_image">Remove screenshot</button>
+              </div>
+              <div class="composer-bar">
+                <label class="tool" for="file">
+                  <input type="file" id="file" class="sr-only" accept="image/png,image/jpeg,image/webp" />
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 16-5-5-7 7"/></svg>
+                  <span data-i18n="add_screenshot">Add screenshot</span>
+                </label>
+                <button type="button" class="tool" id="paste-btn">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V2.5h6V4M9 10h6M9 14h6"/></svg>
+                  <span data-i18n="paste">Paste</span>
+                </button>
+                <button type="button" id="clear-text" class="text-btn" data-i18n="clear_text" hidden>Clear</button>
+              </div>
+            </div>
+            <button type="submit" id="check-btn" class="primary big" data-i18n="check_btn">Check it</button>
+          </form>
+          <div class="samples" id="samples">
+            <p data-i18n="try_sample">No message handy? Try one of these:</p>
+            <div id="sample-chips" class="chips"></div>
+          </div>
+          <div id="verdict" hidden></div>
+        </section>
+
+        <!-- ================= PRACTISE ================= -->
+        <section id="view-train" class="view" role="tabpanel" aria-labelledby="tab-train" hidden>
+          <div id="train-pick">
+            <button type="button" id="call-banner" class="call-banner">
+              <span class="call-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a3 3 0 0 1-3 3A16 16 0 0 1 3 6a3 3 0 0 1 3-3z"/></svg></span>
+              <span><b data-i18n="call_banner_title">Answer a scam call</b><small data-i18n="call_banner_sub"></small></span>
+            </button>
+            <div class="progress"><b id="progress-text"></b><div class="bar"><i id="progress-bar"></i></div></div>
+            <div id="scenario-grid" class="grid"></div>
+          </div>
+
+          <div id="train-chat" hidden>
+            <div class="chat-head">
+              <button type="button" id="back" class="text-btn" data-i18n="back">← Back</button>
+              <h2 id="chat-title"></h2>
+              <span id="call-timer" class="call-timer" hidden>0:00</span>
+            </div>
+            <p id="case-note" class="case-note" data-i18n="case_note" hidden></p>
+            <div id="chat" class="chat-well" aria-live="polite"></div>
+            <div id="quick-chips" class="chips quick"></div>
+            <form id="reply-form" class="reply">
+              <button type="button" id="mic-btn" class="mic" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+              </button>
+              <textarea id="reply" rows="1" data-i18n-placeholder="reply_placeholder" data-i18n-label="reply_placeholder"></textarea>
+              <button type="submit" id="reply-btn" class="primary" data-i18n="send">Send</button>
+            </form>
+            <button type="button" id="end-btn" class="end-btn" data-i18n="end_btn">End &amp; score me</button>
+            <p class="fine" data-i18n="warning">Practice only. Never type real OTPs, PINs, card or account numbers, even here.</p>
+          </div>
+
+          <div id="scorecard" hidden></div>
+        </section>
+
+        <!-- ================= I ALREADY PAID ================= -->
+        <section id="view-help" class="view" role="tabpanel" aria-labelledby="tab-help" hidden>
+          <a class="call-1930" href="tel:1930"><span data-i18n="call_now">Call now</span><b>1930</b><small data-i18n="call_1930_sub">National cybercrime helpline</small></a>
+          <ol id="help-steps" class="steps"></ol>
+          <form id="notes-form" class="notes">
+            <h2 data-i18n="notes_title">Write down the facts</h2>
+            <p class="fine" data-i18n="notes_sub"></p>
+            <div id="notes-fields"></div>
+            <button type="submit" class="primary" data-i18n="notes_copy">Copy my notes</button>
+          </form>
+        </section>
+      </main>
+
+      <footer>
+        <p id="footer-help"></p>
+        <small id="model-name"></small>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ================= INCOMING PRACTICE CALL ================= -->
+  <div id="call-screen" class="call-screen" role="dialog" aria-modal="true" aria-labelledby="call-name" hidden>
+    <p class="call-tag" data-i18n="call_practice_tag">Practice call. Not real.</p>
+    <div class="caller"><i></i><i></i><span aria-hidden="true">?</span></div>
+    <h2 id="call-name" data-i18n="call_unknown">Unknown number</h2>
+    <p id="call-claim"></p>
+    <div class="call-actions">
+      <button type="button" id="call-decline" class="round no"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14c5-5 13-5 18 0l-2 3-4-1v-3H9v3l-4 1z"/></svg><span data-i18n="call_decline">Decline</span></button>
+      <button type="button" id="call-accept" class="round yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a3 3 0 0 1-3 3A16 16 0 0 1 3 6a3 3 0 0 1 3-3z"/></svg><span data-i18n="call_accept">Answer</span></button>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>

@@ -10,7 +10,7 @@ from google.genai import errors, types
 from pydantic import ValidationError
 
 from app import prompts
-from app.models import Scorecard, Turn, Verdict
+from app.models import Mark, Scorecard, Turn, Verdict
 from app.scenarios import SCENARIOS, Scenario
 
 log = logging.getLogger("nazar.gemini")
@@ -63,6 +63,21 @@ def redact_numbers(text: str) -> str:
         lambda m: "[number hidden]" if sum(c.isdigit() for c in m.group()) >= 4 else m.group(),
         text,
     )
+
+
+def clean_marks(verdict: Verdict) -> list[Mark]:
+    """Keep at most 5 usable marks, and drop boxes that aren't valid 0-1000 rectangles."""
+    if verdict.risk == "safe":
+        return []
+    marks = []
+    for mark in verdict.marks:
+        quote, trick = mark.quote.strip(), mark.trick.strip()
+        if not quote or not trick or len(quote) > 300:
+            continue
+        b = mark.box
+        valid = len(b) == 4 and all(0 <= n <= 1000 for n in b) and b[0] < b[2] and b[1] < b[3]
+        marks.append(Mark(quote=quote, trick=trick, box=b if valid else []))
+    return marks[:5]
 
 
 @dataclass
@@ -200,11 +215,13 @@ class GeminiService:
         verdict = _parse_json_model(response, Verdict)
         if verdict.practice_scenario not in SCENARIOS:
             verdict.practice_scenario = "none"
+        verdict.marks = clean_marks(verdict)
         return verdict
 
     # ---------- Train ----------
     def train_stream(
-        self, scenario: Scenario, history: list[Turn], message: str | None, language: str
+        self, scenario: Scenario, history: list[Turn], message: str | None, language: str,
+        case: str | None = None, call: bool = False,
     ) -> Iterator[str]:
         contents = [types.Content(role="user", parts=[types.Part(text=prompts.TRAIN_START)])]
         contents += _turns(history)
@@ -213,7 +230,7 @@ class GeminiService:
 
         def make_config(model):
             return types.GenerateContentConfig(
-                system_instruction=prompts.train_prompt(scenario, language),
+                system_instruction=prompts.train_prompt(scenario, language, case, call),
                 max_output_tokens=TRAIN_MAX_TOKENS,
                 thinking_config=self._thinking_config(model, self._thinking),
             )

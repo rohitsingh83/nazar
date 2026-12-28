@@ -8,12 +8,13 @@ Indians lost about ₹22,495 crore to cyber fraud in 2025, across 28.15 lakh rep
 (Ministry of Home Affairs / National Cyber Crime Reporting Portal data).
 Nazar helps at both moments that matter:
 
-- **Check:** upload a screenshot, or paste a message, link or UPI ID. Gemini returns a clear
-  verdict (**Scam**, **Suspicious** or **Looks safe**), the red flags it found and what to do next.
-  Any links are also checked against **Google Safe Browsing**.
-- **Practise:** chat with an AI scammer in six common Indian scam scenarios, then get a scorecard
-  showing which tricks you spotted and which you missed.
-- **The loop:** every verdict links to “Practise this scam”, which opens the matching scenario.
+- **Check:** upload a screenshot, or paste a message, link or UPI ID. The Nazar eye turns red, amber or
+  green, and Gemini **marks the tricks on your own message or screenshot**.
+- **Practise the scam you just received:** the AI scammer plays a copy of the message you checked, in a
+  chat or as a **practice phone call**. Then you get a scorecard of tricks spotted and missed.
+- **I paid:** if money is already gone, five clear steps, a 1930 call button and notes to copy for the report.
+
+**What makes it different:** many tools stop at “this is a scam”. Nazar turns that exact scam into a rehearsal.
 
 Everything works in **English, हिन्दी and తెలుగు**: the interface, Gemini’s answers and the read-aloud.
 
@@ -21,7 +22,12 @@ Everything works in **English, हिन्दी and తెలుగు**: the 
 
 **Working on this with an AI agent?** Start with [AGENTS.md](AGENTS.md) and the step-by-step [docs/ANTIGRAVITY_PLAN.md](docs/ANTIGRAVITY_PLAN.md).
 
-Built for Gemini 4 Sprints, Hyderabad (Finance track) with Gemini 4, Google AI Studio and Cloud Run.
+Built for Gemini 4 Sprints, Hyderabad (Finance track) with the Gemini API, Google AI Studio and Cloud Run.
+The live app uses `gemini-3.5-flash-lite` first, with `gemini-3.5-flash` and `gemini-4-hydrogen` as backups.
+
+**Timeline:** the first version (Check, Practise, scorecard, three languages) was prepared before the event.
+On 28 December: the new design and living eye, marked tricks, practice based on the checked scam, practice
+calls, the “I paid” page, the family warning picture and practice progress.
 
 ## Screenshots
 
@@ -36,13 +42,16 @@ Built for Gemini 4 Sprints, Hyderabad (Finance track) with Gemini 4, Google AI S
 | | |
 |---|---|
 | 📷 **Screenshot check** | Gemini reads SMS, WhatsApp, email or payment screenshots (multimodal) |
+| 🎯 **See the trap** | Gemini returns the exact words (and their position in a screenshot), so tricks are marked on the user’s own message |
 | 🧾 **Structured verdict** | Gemini returns typed JSON: risk, scam type, red flags, next steps, matching scenario, links |
-| 🔗 **Link check** | Links typed in *or read from the screenshot* are checked with Google Safe Browsing; a known-dangerous link makes the verdict a scam |
-| 🎭 **AI scammer practice** | Six scenarios, streamed live; the scammer ends the chat when you resist or give in |
+| 🔗 **Link check** | Links typed in *or read from the screenshot* are checked with Google Safe Browsing; a known-dangerous link makes the verdict a scam (optional: needs its own key, off in the live app) |
+| 📞 **Practice call** | A fake incoming call; the scammer speaks and you answer by tapping, typing or voice (where the browser supports it) |
+| 🎭 **AI scammer practice** | Six scenarios, or a copy of the scam you just checked, streamed live; the scammer ends the chat when you resist or give in |
 | 🏅 **Scorecard** | Score out of 100, each trick marked spotted or missed, tips for next time |
 | 🌐 **3 languages** | Full UI translation plus Gemini output in English, Hindi or Telugu; choice is remembered |
 | 🔊 **Listen** | Reads the verdict or score aloud in the chosen language (browser speech, for elderly or low-literacy users) |
-| 📤 **Warn family** | Shares a short scam alert on WhatsApp (or the phone’s share sheet) |
+| 📤 **Warn family** | Makes a warning picture in the chosen language and shares it on WhatsApp or the phone’s share sheet |
+| 🆘 **I paid** | Steps to take after losing money, plus notes that stay on the device |
 | 🛟 **Help built in** | 1930 helpline and cybercrime.gov.in on every screen |
 
 ## Scenarios

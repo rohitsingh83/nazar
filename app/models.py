@@ -9,6 +9,13 @@ Outcome = Literal["safe", "tricked", "unfinished"]
 
 
 # ---------- Gemini structured outputs ----------
+class Mark(BaseModel):
+    """A piece of the message that gives the scam away."""
+    quote: str = Field(description="Exact words from the message")
+    trick: str = Field(description="Short label, e.g. 'False urgency'")
+    box: list[int] = Field(default_factory=list, description="[ymin, xmin, ymax, xmax] from 0 to 1000 for a screenshot, else empty")
+
+
 class Verdict(BaseModel):
     risk: RiskLevel
     scam_type: str = Field(description="Short label, e.g. 'Fake KYC update'")
@@ -17,6 +24,7 @@ class Verdict(BaseModel):
     next_steps: list[str]
     practice_scenario: str = Field(description="Closest training scenario id, or 'none'")
     links: list[str] = Field(default_factory=list, description="Every web address visible in the message, exactly as written")
+    marks: list[Mark] = Field(default_factory=list, description="Pieces of the message that give the trick away")
 
 
 class LinkCheck(BaseModel):
@@ -66,6 +74,8 @@ class TrainRequest(BaseModel):
     history: list[Turn] = Field(default_factory=list, max_length=40)
     message: str | None = Field(default=None, max_length=1000)
     language: Language = "English"
+    case: str | None = Field(default=None, max_length=800)  # the scam the user just checked
+    call: bool = False  # practise as a voice call
 
 
 class ScoreRequest(BaseModel):

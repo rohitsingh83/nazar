@@ -1,13 +1,14 @@
 /** All Gemini calls live here. Same behaviour as app/gemini.py. */
 import { GoogleGenAI, Type, type Content, type GenerateContentConfig, type Schema } from "@google/genai";
-import { TRAIN_START, checkPrompt, scorePrompt, trainPrompt } from "./prompts";
+import { TRAIN_START, checkPrompt, scorePrompt, trainPrompt, type TrainOptions } from "./prompts";
 import { SCENARIOS, type Scenario } from "./scenarios";
 
 export interface Turn { role: "user" | "model"; text: string }
 export interface ImageInput { mimeType: string; dataBase64: string }
+export interface Mark { quote: string; trick: string; box: number[] }
 export interface Verdict {
   risk: "scam" | "suspicious" | "safe"; scam_type: string; summary: string;
-  red_flags: string[]; next_steps: string[]; practice_scenario: string; links: string[];
+  red_flags: string[]; next_steps: string[]; practice_scenario: string; links: string[]; marks: Mark[];
 }
 export interface Scorecard {
   score: number; outcome: "safe" | "tricked" | "unfinished"; summary: string;
@@ -31,7 +32,7 @@ const list = (items: Schema, description?: string): Schema => ({ type: Type.ARRA
 
 const VERDICT_SCHEMA: Schema = {
   type: Type.OBJECT,
-  propertyOrdering: ["risk", "scam_type", "summary", "red_flags", "next_steps", "practice_scenario", "links"],
+  propertyOrdering: ["risk", "scam_type", "summary", "red_flags", "next_steps", "practice_scenario", "links", "marks"],
   properties: {
     risk: { type: Type.STRING, enum: ["scam", "suspicious", "safe"] },
     scam_type: text("Short label, e.g. 'Fake KYC update'"),
@@ -40,6 +41,15 @@ const VERDICT_SCHEMA: Schema = {
     next_steps: list(text()),
     practice_scenario: text("Closest training scenario id, or 'none'"),
     links: list(text(), "Every web address visible in the message, exactly as written"),
+    marks: list({
+      type: Type.OBJECT,
+      properties: {
+        quote: text("Exact words from the message"),
+        trick: text("Short label, e.g. 'False urgency'"),
+        box: list({ type: Type.INTEGER }, "[ymin, xmin, ymax, xmax] from 0 to 1000 for a screenshot, else empty"),
+      },
+      required: ["quote", "trick"],
+    }, "Pieces of the message that give the trick away"),
   },
   required: ["risk", "scam_type", "summary", "red_flags", "next_steps", "practice_scenario"],
 };
@@ -87,6 +97,20 @@ function parseJson(raw: string | undefined): Record<string, unknown> {
 }
 const unreadable = () => new GeminiResponseError("AI returned an unreadable response. Please try again.");
 
+/** Keeps at most 5 usable marks, and drops boxes that aren't valid 0-1000 rectangles. */
+function cleanMarks(value: unknown, risk: unknown): Mark[] {
+  if (risk === "safe" || !Array.isArray(value)) return [];
+  return value
+    .filter((m) => m && isText(m.quote) && isText(m.trick) && m.quote.trim() && m.trick.trim() && m.quote.trim().length <= 300)
+    .slice(0, 5)
+    .map((m) => {
+      const b = m.box;
+      const valid = Array.isArray(b) && b.length === 4 && b.every((n) => Number.isInteger(n) && n >= 0 && n <= 1000) &&
+        b[0] < b[2] && b[1] < b[3];
+      return { quote: m.quote.trim(), trick: m.trick.trim(), box: valid ? b : [] };
+    });
+}
+
 function toVerdict(v: Record<string, unknown>): Verdict {
   const links = v.links ?? [];
   if (!["scam", "suspicious", "safe"].includes(v.risk as string) || !isText(v.scam_type) || !isText(v.summary) ||
@@ -97,6 +121,7 @@ function toVerdict(v: Record<string, unknown>): Verdict {
   return {
     risk: v.risk as Verdict["risk"], scam_type: v.scam_type, summary: v.summary, red_flags: v.red_flags,
     next_steps: v.next_steps, practice_scenario: known ? v.practice_scenario : "none", links,
+    marks: cleanMarks(v.marks, v.risk),
   };
 }
 
@@ -213,6 +238,7 @@ export class GeminiService {
   /** Streams the scammer's next message, piece by piece, through `onText`. */
   async trainStream(
     scenario: Scenario, history: Turn[], reply: string | null, language: string, onText: (piece: string) => void,
+    options: TrainOptions = {},
   ): Promise<void> {
     const turns: Turn[] = [{ role: "user", text: TRAIN_START }, ...history];
     if (reply) turns.push({ role: "user", text: reply });
@@ -224,7 +250,7 @@ export class GeminiService {
         contents,
         config: {
           httpOptions,
-          systemInstruction: trainPrompt(scenario, language),
+          systemInstruction: trainPrompt(scenario, language, options),
           maxOutputTokens: TRAIN_MAX_TOKENS,
           ...this.thinkingConfig(model, this.options.thinking),
         },

@@ -10,23 +10,20 @@ and the language set to English.
 > Scams work in the moment: a scary message, a deadline, a request for an OTP.
 > Nazar, which means ‘watchful eye’, helps at that moment, and trains you before it comes.”
 
-## 0:15 – Check (40 s)
+## 0:15 – See the trap (35 s)
 
-1. Upload `samples/scam_digital_arrest_whatsapp.png` and tap **Check it**.
-2. While it loads: *“Gemini reads the screenshot itself. Nothing is typed in.”*
-3. Point at the red **SCAM** card: the scam type, the red flags, and *“what to do”, including 1930*.
-4. Switch the language to **తెలుగు** or **हिन्दी** and back to English: *“for parents and
-   grandparents who don't read English.”* The menus change at once; a new check answers in that language.
+1. Tap **WhatsApp from “police”**, then **Check it**. The eye scans while Gemini reads the picture.
+2. The page turns red. Point at the numbered boxes: *“It doesn't just say scam. It shows where the tricks are, on the user's own message.”*
+3. Tap **తెలుగు** or **हिन्दी** and back: *“for parents and grandparents.”* A new check answers in that language.
 
-## 0:55 – Practise (45 s)
+## 0:50 – Take the call (50 s)
 
-1. Tap **Practise this scam** on the verdict.
-2. The AI scammer opens as a fake police officer.
-3. Reply: *“Police never arrest people on video calls. I'm hanging up and calling the cyber
-   helpline myself.”* (Avoid typing numbers: Nazar stops to warn you before sending them.)
-4. It pushes harder. Tap **End & score me**: the **scorecard** shows the score, the tricks and tips.
+1. Tap **Take the call**: *“Knowing isn't enough. People freeze on the phone, so Nazar rings you.”*
+2. Turn the sound up and tap **Answer**. The AI scammer speaks, using the scam you just checked.
+3. Tap the reply **“Police never arrest people on video calls. I'm hanging up.”** It pushes harder.
+4. Tap **Hang up & score me** and show the score and the tricks.
 
-> “One tap from a real scam to a safe rehearsal of it.”
+> “Nazar lets you practise beating the exact scam you just received.”
 
 ## 1:40 – How it's built (20 s)
 
@@ -36,11 +33,12 @@ and the language set to English.
 
 If a judge asks about links: the code can also check links with Google Safe Browsing, but that is
 switched off in the live app because it needs its own key.
+If there is time, open **I paid** and tap **Warn my family** on a verdict.
 
 ## Backup plan
 
 - **Wi-Fi is slow**: switch to your phone's hotspot.
-- **Gemini error or quota**: play `Nazar backup demo.mp4` (2 minutes, no sound) and speak this script over it.
+- **Gemini error or quota**: play the backup video. It shows the 27 Dec design, so say so.
 - **A verdict looks wrong**: say so honestly and show another sample; judges value honesty.
 - **Free quota is small** (about 20 requests a day per model on 27 Dec): one full demo uses about 4.
   Rehearse with the video, not the live app.
