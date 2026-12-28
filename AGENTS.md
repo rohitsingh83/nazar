@@ -21,7 +21,7 @@ Two modes, linked together:
   scenarios (digital arrest, KYC update, part-time job, courier parcel, UPI refund,
   stock tips group). The scammer ends the chat with `[Scam ended]`; Gemini then scores
   the user (0–100, tricks spotted or missed, tips).
-- **The loop:** every verdict has a "Practise this scam" button that opens the matching scenario.
+- **The loop:** every scam verdict has "Now beat this scammer", which copies the checked scam into a practice chat or call.
 
 Languages: English, Hindi, Telugu (full UI translation + Gemini output + read-aloud).
 
@@ -34,7 +34,19 @@ Languages: English, Hindi, Telugu (full UI translation + Gemini output + read-al
    (build on site 28 Dec 11:00–17:30, then continue from home).
 5. The owner pays for their own API usage: keep calls efficient, never loop calls, keep the rate limit.
 
-## 3. Current state (updated 27 Dec 2026)
+## 3. Current state (updated 28 Dec 2026)
+
+**New design live since 28 Dec:** living eye that changes colour with the result, tabs Check / Practise / I paid,
+tricks marked on the user's own message (`marks`), practice based on the scam just checked (`case`), ringing
+practice calls (`call`), "I paid" page, family warning picture, best scores.
+
+- One full run on the live link (28 Dec): check 2.5 s with three correct marks, score 3.6 s.
+- Models: `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`, `gemini-3.5-flash`, `gemini-4-hydrogen`.
+  The Gemini 4 models timed out in tests on 27 and 28 Dec.
+- Tests: 71 Python and 17 Node tests pass.
+- Not tested: the 24-case accuracy check, a real phone, spoken replies, Hindi and Telugu wording by a native reader.
+
+**The notes below are the history up to 27 Dec. Where they differ, the lines above are current.**
 
 Done and tested **with a fake Gemini** (39 passing tests, browser click-through, deploy dry-run):
 
@@ -69,7 +81,7 @@ Since then (plan phases 0, 1, 2A and 3 done):
   from there: it would include `Application/` (personal details) and `Backups/`. Run git only inside `nazar/`.
 - Full 24-case eval and prompt tuning (plan 2B), Practise-mode testing (2C) with real Gemini.
 - Real timings after the thinking-level change (target: every check under 15 s).
-- Screenshots for the README (plan Phase 4); deploy to **Cloud Run**; GitHub repo; Safe Browsing for real.
+- Safe Browsing with a real key.
 
 - **LIVE (27 Dec):** https://nazar-scam-check-204971964417.asia-east1.run.app, published from Google AI Studio
   (Starter Tier, no billing account), running the Node.js server. To update it: change the code in AI Studio, then Republish.

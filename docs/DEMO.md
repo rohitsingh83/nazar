@@ -38,7 +38,7 @@ If there is time, open **I paid** and tap **Warn my family** on a verdict.
 ## Backup plan
 
 - **Wi-Fi is slow**: switch to your phone's hotspot.
-- **Gemini error or quota**: play the backup video. It shows the 27 Dec design, so say so.
+- **Gemini error or quota**: play the backup video (70 seconds, with voice and captions). It uses real screens from the live app.
 - **A verdict looks wrong**: say so honestly and show another sample; judges value honesty.
 - **Free quota is small** (about 20 requests a day per model on 27 Dec): one full demo uses about 4.
   Rehearse with the video, not the live app.

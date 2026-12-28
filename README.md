@@ -31,11 +31,13 @@ calls, the “I paid” page, the family warning picture and practice progress.
 
 ## Screenshots
 
-> Real screens from the live app, with real Gemini replies (27 Dec 2026).
+> Real screens from the live app, with real Gemini replies (28 Dec 2026).
 
-| Check: scam verdict | Practise: chat | Practise: scorecard | Telugu |
-|---|---|---|---|
-| <img src="docs/screenshots/live-verdict.jpg" width="200"> | <img src="docs/screenshots/live-chat.jpg" width="200"> | <img src="docs/screenshots/live-scorecard.jpg" width="200"> | <img src="docs/screenshots/live-telugu.jpg" width="200"> |
+| See the trap | The practice call rings | The AI scammer pushes back |
+|---|---|---|
+| <img src="docs/screenshots/live-verdict.jpg" width="200"> | <img src="docs/screenshots/live-ring.jpg" width="200"> | <img src="docs/screenshots/live-chat.jpg" width="200"> |
+| **Your score** | **I paid: what to do now** | **Telugu** |
+| <img src="docs/screenshots/live-scorecard.jpg" width="200"> | <img src="docs/screenshots/live-help.jpg" width="200"> | <img src="docs/screenshots/live-telugu.jpg" width="200"> |
 
 ## Features
 
