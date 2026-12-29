@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createApp, settingsFromEnv } from "./app";
-import { GeminiService, redactNumbers } from "./gemini";
+import { GeminiService, redactNumbers, shortenForSpeech } from "./gemini";
 import { extractUrls } from "./links";
 import { CHECK_PROMPT, SCORE_PROMPT, TRAIN_CALL, TRAIN_CASE, TRAIN_PROMPT, TRAIN_START } from "./prompts";
 import { SCENARIOS } from "./scenarios";
@@ -296,7 +296,7 @@ test("rejects bad audio requests and audio plus image together", () => run(fakeG
   assert.equal(await status({ audio: "bad" }), 422);
 }));
 
-test("score defaults to low thinking and 9s first timeout", async () => {
+test("score defaults to low thinking and 12s first timeout", async () => {
   const settings = settingsFromEnv({ GEMINI_API_KEY: "test" });
   assert.equal(settings.scoreThinking, "low");
   assert.equal(settings.ttsModel, "gemini-3.8-flash-lite-tts");
@@ -312,36 +312,80 @@ test("score defaults to low thinking and 9s first timeout", async () => {
   });
   const card = await service.score(SCENARIOS[0], [{ role: "user", text: "No" }], "Telugu");
   assert.equal(card.outcome, "safe");
-  assert.equal(seen[0].timeout, 9_000);
+  assert.equal(seen[0].timeout, 12_000);
   assert.equal(seen[0].level, "LOW");
   assert.equal(seen[1].model, "b");
   assert.equal(seen[1].timeout, 40_000);
 });
 
-test("/api/speak: valid, empty, too long, numbers hidden, 502 failure, and 503 cooldown", async () => {
+test("no deadline under 10 seconds is ever sent to Gemini", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1 });
+  const timeouts: number[] = [];
+  const generateContent = async (req: any) => {
+    timeouts.push(req.config.httpOptions.timeout);
+    if (timeouts.length === 1) {
+      t.mock.timers.tick(71_000); // only 4 s left in total 75 s budget
+      throw apiError(503);
+    }
+    return { text: JSON.stringify(VERDICT) };
+  };
+  const service = new GeminiService({
+    apiKey: "k", models: ["a", "b"], thinking: "low", scoreThinking: "low", retryDelayMs: 1,
+    client: { models: { generateContent } } as any,
+  });
+  await service.check("hi", null, "English");
+  assert.ok(timeouts.length >= 2);
+  for (const ms of timeouts) assert.ok(ms >= 10_000, `expected >= 10000 ms, got ${ms}`);
+  t.mock.timers.reset();
+});
+
+test("a 400 error moves on to the next model and all models failing returns 502", async () => {
+  const fakeOk = fakeGemini(apiError(400, "Bad deadline or schema on model a"), { ...CARD, outcome: "safe" });
+  await run(fakeOk, async (call) => {
+    const res = await call("/api/train/score", { scenario_id: "digital_arrest", history: [{ role: "user", text: "No" }] });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.outcome, "safe");
+  }, { GEMINI_MODEL: "a", GEMINI_FALLBACK_MODELS: "b" });
+  assert.deepEqual(fakeOk.calls.map((c) => c.model), ["a", "b"]);
+
+  const fakeAllFail = fakeGemini(apiError(400, "model a secret err"), apiError(400, "model b secret err"));
+  await run(fakeAllFail, async (call) => {
+    const res = await call("/api/train/score", { scenario_id: "digital_arrest", history: [{ role: "user", text: "No" }] });
+    assert.equal(res.status, 502);
+    assert.ok(!res.text.includes("secret"));
+  }, { GEMINI_MODEL: "a", GEMINI_FALLBACK_MODELS: "b" });
+  assert.deepEqual(fakeAllFail.calls.map((c) => c.model), ["a", "b"]);
+});
+
+test("/api/speak: valid, empty, too long, numbers hidden, shortened, >=10s API deadline, 502 failure, and 503 cooldown", async () => {
   const wav = Buffer.from(makeWav(32), "base64");
-  const speakCalls: any[] = [];
+  const speakCalls: { req: any; opts: any }[] = [];
   const fakeAudio = (reply: any) => ({
     interactions: {
-      create: async (req: any) => {
-        speakCalls.push(req);
+      create: async (req: any, opts: any) => {
+        speakCalls.push({ req, opts });
         if (reply instanceof Error) throw reply;
         return reply;
       },
     },
   });
 
-  // Valid + numbers hidden
+  // Shortening helper: max 2 sentences and <= 220 chars
+  assert.equal(shortenForSpeech("First sentence. Second sentence! Third sentence."), "First sentence. Second sentence!");
+  assert.ok(shortenForSpeech("word ".repeat(80)).length <= 220);
+
+  // Valid + numbers hidden + >= 10 s API timeout + shortened text
   await run(fakeGemini(), async (call) => {
-    const res = await call("/api/speak", { text: "Call 98765 43210 now", language: "Telugu" });
+    const res = await call("/api/speak", { text: "Call 98765 43210 now. Pay immediately! Ignore your family.", language: "Telugu" });
     assert.equal(res.status, 200);
     assert.match(res.headers.get("content-type") || "", /audio\/wav/);
     assert.deepEqual(res.buffer, wav);
     assert.equal((await call("/api/speak", { text: "   ", language: "English" })).status, 422);
     assert.equal((await call("/api/speak", { text: "x".repeat(601), language: "English" })).status, 422);
   }, {}, fakeAudio({ output_audio: { data: wav.toString("base64"), mime_type: "audio/wav" } }));
-  assert.equal(speakCalls[0].input[0].text, "Call [number hidden] now");
-  assert.equal(speakCalls[0].generation_config.speech_config[0].language, "te-IN");
+  assert.equal(speakCalls[0].req.input[0].text, "Call [number hidden] now. Pay immediately!");
+  assert.equal(speakCalls[0].req.generation_config.speech_config[0].language, "te-IN");
+  assert.ok(speakCalls[0].opts.timeout >= 10_000, `expected speak API timeout >= 10000 ms, got ${speakCalls[0].opts.timeout}`);
 
   // Generic failure gives safe 502
   await run(fakeGemini(), async (call) => {

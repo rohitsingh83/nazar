@@ -526,7 +526,7 @@ async function speakCallLine(rawText) {
   const seq = callAudioSeq;
   const ac = new AbortController();
   callAudioAbort = ac;
-  const timer = setTimeout(() => ac.abort(), 9200);
+  const timer = setTimeout(() => ac.abort(), 6500);
   playSubtitles(clean, 0);
 
   const fallbackToBrowser = () => {
@@ -2179,7 +2179,13 @@ async function scoreChat() {
   $("scorecard").replaceChildren(renderScoreWaiting());
   showTrainPart("score");
   try {
-    const card = await postJSON("/api/train/score", { scenario_id: current.id, history, language: lang() });
+    let card;
+    try {
+      card = await postJSON("/api/train/score", { scenario_id: current.id, history, language: lang() });
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      card = await postJSON("/api/train/score", { scenario_id: current.id, history, language: lang() });
+    }
     const best = bestScores();
     if (card.outcome !== "unfinished" && !(best[current.id] >= card.score)) {
       best[current.id] = card.score;
@@ -2190,8 +2196,11 @@ async function scoreChat() {
     updateHero();
     window.scrollTo({ top: 0, behavior: REDUCED() ? "auto" : "smooth" });
   } catch (err) {
-    $("scorecard").replaceChildren(el("p", { class: "error", role: "alert" }, errorMessage(err)),
-      el("button", { class: "ghost", type: "button", onclick: () => showTrainPart("chat") }, t("back_to_chat")));
+    $("scorecard").replaceChildren(
+      el("p", { class: "error", role: "alert" }, errorMessage(err)),
+      el("div", { class: "row" },
+        el("button", { class: "primary", type: "button", onclick: () => scoreChat() }, t("try_again")),
+        el("button", { class: "ghost", type: "button", onclick: () => showTrainPart("chat") }, t("back_to_chat"))));
   } finally {
     setBusy(false);
   }

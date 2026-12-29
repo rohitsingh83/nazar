@@ -25,11 +25,14 @@ export class SpeakCooldownError extends Error {}
 const CHECK_MAX_TOKENS = 2048;
 const TRAIN_MAX_TOKENS = 1024;
 const SCORE_MAX_TOKENS = 2048;
+const MIN_API_TIMEOUT_MS = 10_000; // Gemini API / proxies can reject deadlines under 10 s
 const FIRST_TIMEOUT_MS = 15_000; // while another model is still left to try
-const SCORE_FIRST_TIMEOUT_MS = 9_000; // faster fallback while scoring
+const SCORE_FIRST_TIMEOUT_MS = 12_000; // first attempts at scoring
 const LAST_TIMEOUT_MS = 40_000; // for the last model
 const TOTAL_TIMEOUT_MS = 75_000; // for the whole request
-const SPEAK_TIMEOUT_MS = 9_000; // single attempt for practice call voice
+const SPEAK_TIMEOUT_MS = 6_000; // local limit for practice call voice so browser fallback starts sooner
+const SPEAK_API_TIMEOUT_MS = 12_000; // deadline sent to Gemini (>= 10 s)
+const SPEAK_MAX_CHARS = 220; // speak at most the first two sentences / 220 chars
 const SPEAK_COOLDOWN_MS = 10 * 60_000; // stop calling TTS for 10 min after a 429
 const FAST_FAILURE_MS = 3_000; // only a quick failure is worth retrying on the same model
 const THINKING_LEVELS = ["minimal", "low", "medium", "high"];
@@ -96,6 +99,20 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export const redactNumbers = (value: string) =>
   value.replace(/\p{Nd}[\p{Nd}\s-]{2,}\p{Nd}/gu, (run) =>
     (run.match(/\p{Nd}/gu) ?? []).length >= 4 ? "[number hidden]" : run);
+
+/** Keep at most the first two sentences and `maxChars` characters for fast TTS playback. */
+export function shortenForSpeech(raw: string, maxChars = SPEAK_MAX_CHARS): string {
+  const clean = raw.replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  const parts = clean.match(/[^.!?।॥]+(?:[.!?।॥]+|$)/gu) ?? [clean];
+  let out = parts.slice(0, 2).map((p) => p.trim()).filter(Boolean).join(" ") || clean;
+  if (out.length > maxChars) {
+    const slice = out.slice(0, maxChars);
+    const lastSpace = slice.lastIndexOf(" ");
+    out = (lastSpace >= Math.floor(maxChars * 0.5) ? slice.slice(0, lastSpace) : slice).trim();
+  }
+  return out;
+}
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isTextList = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
@@ -201,10 +218,10 @@ export class GeminiService {
     return { thinkingConfig: { thinkingLevel: value.toUpperCase() as never } };
   }
 
-  /** Runs `call` on each model until one answers. A quick failure gets one retry; a slow failure or a
-   *  timeout moves straight to the next model. `canSwitch` stops a change in the middle of a reply. */
+  /** Runs `call` on each model until one answers. A quick failure gets one retry; a slow failure,
+   *  400, or timeout moves straight to the next model. `canSwitch` stops a change mid-reply. */
   private async withModels<T>(
-    call: (model: string, httpOptions: { timeout: number }) => Promise<T>,
+    call: (model: string, httpOptions: { timeout: number }, abortSignal: AbortSignal) => Promise<T>,
     canSwitch = () => true,
     firstTimeoutMs = FIRST_TIMEOUT_MS,
   ): Promise<T> {
@@ -216,13 +233,17 @@ export class GeminiService {
       for (;;) {
         const started = Date.now();
         const limit = index < models.length - 1 ? firstTimeoutMs : LAST_TIMEOUT_MS;
-        const timeout = Math.min(limit, deadline - started);
-        if (timeout < 1000) throw last ?? new GeminiResponseError("AI took too long to answer. Please try again.");
+        const localTimeout = Math.min(limit, deadline - started);
+        if (localTimeout < 1000) throw last ?? new GeminiResponseError("AI took too long to answer. Please try again.");
+        const apiTimeout = Math.max(MIN_API_TIMEOUT_MS, localTimeout);
+        const ac = new AbortController();
+        const abortTimer = setTimeout(() => ac.abort(new Error("Request timed out.")), localTimeout);
         try {
-          return await call(model, { timeout });
+          return await call(model, { timeout: apiTimeout }, ac.signal);
         } catch (err) {
           const elapsed = Date.now() - started;
-          const timedOut = status(err) === undefined && elapsed >= timeout - 100;
+          const errStatus = status(err);
+          const timedOut = errStatus === undefined && (ac.signal.aborted || elapsed >= localTimeout - 100);
           if (!canSwitch()) throw err;
           if (!this.noThinking.has(model) && isThinkingRejected(err)) {
             this.noThinking.add(model); // try this model again without the thinking setting
@@ -233,13 +254,21 @@ export class GeminiService {
             await sleep(this.options.retryDelayMs ?? 800);
             continue;
           }
-          if (!timedOut && !isUnavailable(err) && !isRetryable(err)) throw err;
+          const isBadRequest = errStatus === 400;
+          if (!timedOut && !isUnavailable(err) && !isRetryable(err) && !isBadRequest) throw err;
           this.skipUntil.set(model, Date.now() + cooldownMs(err));
-          console.warn(`model ${model} unavailable (${timedOut ? "timeout" : status(err)}, ${elapsed} ms)`);
+          const rawMsg = String((err as Error)?.message ?? err);
+          const safeMsg = (this.options.apiKey ? rawMsg.split(this.options.apiKey).join("[redacted]") : rawMsg)
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 200);
+          console.warn(`model ${model} unavailable (${timedOut ? "timeout" : errStatus}, ${elapsed} ms): ${redactNumbers(safeMsg)}`);
           last = err;
           // The main model was only overloaded: give it one more chance after the backups.
           if (index === 0 && models.length > 1 && isOverloaded(err)) models.push(model);
           break;
+        } finally {
+          clearTimeout(abortTimer);
         }
       }
     }
@@ -250,12 +279,13 @@ export class GeminiService {
     system: string, schema: Schema, maxOutputTokens: number, thinking: string, contents: Content[],
     firstTimeoutMs = FIRST_TIMEOUT_MS,
   ) {
-    const response = await this.withModels((model, httpOptions) =>
+    const response = await this.withModels((model, httpOptions, abortSignal) =>
       this.client.models.generateContent({
         model,
         contents,
         config: {
           httpOptions,
+          abortSignal,
           systemInstruction: system,
           responseMimeType: "application/json",
           responseSchema: schema,
@@ -288,12 +318,13 @@ export class GeminiService {
     if (reply) turns.push({ role: "user", text: reply });
     const contents = turns.map((t) => ({ role: t.role, parts: [{ text: t.text }] }));
     let sent = false;
-    await this.withModels(async (model, httpOptions) => {
+    await this.withModels(async (model, httpOptions, abortSignal) => {
       const stream = await this.client.models.generateContentStream({
         model,
         contents,
         config: {
           httpOptions,
+          abortSignal,
           systemInstruction: trainPrompt(scenario, language, options),
           maxOutputTokens: TRAIN_MAX_TOKENS,
           ...this.thinkingConfig(model, this.options.thinking),
@@ -317,9 +348,11 @@ export class GeminiService {
       SCORE_FIRST_TIMEOUT_MS));
   }
 
-  /** Generates a single WAV clip for practice calls only. One attempt, 9 s limit, 10 min cooldown after 429. */
+  /** Generates a single WAV clip for practice calls only. One attempt, 6 s local limit (>=10 s API deadline), 10 min cooldown after 429. */
   async speak(text: string, language: string): Promise<Buffer> {
     if (Date.now() < this.speakSkipUntil) throw new SpeakCooldownError("Voice is cooling down.");
+    const speechText = shortenForSpeech(text, SPEAK_MAX_CHARS);
+    if (!speechText) throw new GeminiResponseError("AI returned no voice audio.");
     const speechLang = language === "Hindi" ? "hi-IN" : language === "Telugu" ? "te-IN" : "en-US";
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), SPEAK_TIMEOUT_MS);
@@ -331,7 +364,7 @@ export class GeminiService {
           input: [
             {
               type: "text",
-              text,
+              text: speechText,
               annotations: [{ type: "speech_metadata", style: "Stern, impatient caller on a phone call" }],
             },
           ],
@@ -341,7 +374,7 @@ export class GeminiService {
           },
           store: false,
         },
-        { signal: ac.signal, timeout: SPEAK_TIMEOUT_MS },
+        { signal: ac.signal, timeout: SPEAK_API_TIMEOUT_MS },
       );
       const interaction = await Promise.race([
         request,
