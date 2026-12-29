@@ -34,16 +34,16 @@ Languages: English, Hindi, Telugu (full UI translation + Gemini output + read-al
    (build on site 28 Dec 11:00–17:30, then continue from home).
 5. The owner pays for their own API usage: keep calls efficient, never loop calls, keep the rate limit.
 
-## 3. Current state (updated 28 Dec 2026)
+## 3. Current state (updated 29 Dec 2026)
 
-**New design live since 28 Dec:** living eye that changes colour with the result, tabs Check / Practise / I paid,
-tricks marked on the user's own message (`marks`), practice based on the scam just checked (`case`), ringing
-practice calls (`call`), "I paid" page, family warning picture, best scores.
+**Live app:** the Node.js server (`server.ts`, `server/`) + `static/`, edited and published in Google AI Studio.
+AI Studio holds the newest code: after a change there, export it and copy `server/`, `static/` and `metadata.json` here.
 
-- One full run on the live link (28 Dec): check 2.5 s with three correct marks, score 3.6 s.
-- Models: `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`, `gemini-3.5-flash`, `gemini-4-hydrogen`.
-  The Gemini 4 models timed out in tests on 27 and 28 Dec.
-- Tests: 71 Python and 17 Node tests pass.
+- 29 Dec, built in AI Studio: shield logo, voice-note and call checking (`audio`, `transcript`), Gemini voice for
+  practice calls (`/api/speak`), “Trap or Safe?” game, animations, two-column laptop layout.
+- `app/` (Python) is the first version, kept for reference: same prompts, no audio and no Gemini voice.
+- Models: `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`, `gemini-3.5-flash`, `gemini-4-hydrogen`. Voice: `gemini-3.8-flash-lite-tts`.
+- Tests: 21 Node and 71 Python tests pass.
 - Not tested: the 24-case accuracy check, a real phone, spoken replies, Hindi and Telugu wording by a native reader.
 
 **The notes below are the history up to 27 Dec. Where they differ, the lines above are current.**

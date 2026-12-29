@@ -1,18 +1,20 @@
-FROM python:3.12-slim
-
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
-
+# The live app: Node.js server + static page.
+FROM node:22-slim AS build
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY tsconfig.json server.ts ./
+COPY server ./server
+RUN npm run build
 
-COPY app ./app
+FROM node:22-slim
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY --from=build /app/dist ./dist
 COPY static ./static
-
-# Run as a non-root user.
-RUN useradd --create-home appuser
-USER appuser
-
-# Cloud Run sets $PORT (usually 8080); fall back to 8080 locally.
-CMD exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}
+USER node
+# Cloud Run sets $PORT (usually 8080).
+ENV PORT=8080
+CMD ["node", "dist/server.js"]

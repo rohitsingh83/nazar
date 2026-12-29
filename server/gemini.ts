@@ -5,10 +5,12 @@ import { SCENARIOS, type Scenario } from "./scenarios";
 
 export interface Turn { role: "user" | "model"; text: string }
 export interface ImageInput { mimeType: string; dataBase64: string }
+export interface AudioInput { mimeType: string; dataBase64: string }
 export interface Mark { quote: string; trick: string; box: number[] }
 export interface Verdict {
   risk: "scam" | "suspicious" | "safe"; scam_type: string; summary: string;
   red_flags: string[]; next_steps: string[]; practice_scenario: string; links: string[]; marks: Mark[];
+  transcript: string;
 }
 export interface Scorecard {
   score: number; outcome: "safe" | "tricked" | "unfinished"; summary: string;
@@ -17,22 +19,28 @@ export interface Scorecard {
 
 /** Gemini returned an empty, blocked or invalid response. */
 export class GeminiResponseError extends Error {}
+/** Gemini voice synthesis is cooling down after a 429 error. */
+export class SpeakCooldownError extends Error {}
 
 const CHECK_MAX_TOKENS = 2048;
 const TRAIN_MAX_TOKENS = 1024;
 const SCORE_MAX_TOKENS = 2048;
 const FIRST_TIMEOUT_MS = 15_000; // while another model is still left to try
+const SCORE_FIRST_TIMEOUT_MS = 9_000; // faster fallback while scoring
 const LAST_TIMEOUT_MS = 40_000; // for the last model
 const TOTAL_TIMEOUT_MS = 75_000; // for the whole request
+const SPEAK_TIMEOUT_MS = 9_000; // single attempt for practice call voice
+const SPEAK_COOLDOWN_MS = 10 * 60_000; // stop calling TTS for 10 min after a 429
 const FAST_FAILURE_MS = 3_000; // only a quick failure is worth retrying on the same model
 const THINKING_LEVELS = ["minimal", "low", "medium", "high"];
+const DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts";
 
 const text = (description?: string): Schema => ({ type: Type.STRING, description });
 const list = (items: Schema, description?: string): Schema => ({ type: Type.ARRAY, items, description });
 
 const VERDICT_SCHEMA: Schema = {
   type: Type.OBJECT,
-  propertyOrdering: ["risk", "scam_type", "summary", "red_flags", "next_steps", "practice_scenario", "links", "marks"],
+  propertyOrdering: ["risk", "scam_type", "summary", "red_flags", "next_steps", "practice_scenario", "links", "transcript", "marks"],
   properties: {
     risk: { type: Type.STRING, enum: ["scam", "suspicious", "safe"] },
     scam_type: text("Short label, e.g. 'Fake KYC update'"),
@@ -41,6 +49,7 @@ const VERDICT_SCHEMA: Schema = {
     next_steps: list(text()),
     practice_scenario: text("Closest training scenario id, or 'none'"),
     links: list(text(), "Every web address visible in the message, exactly as written"),
+    transcript: text("Exact word-for-word transcription of speech in its own language when audio is given, else empty string"),
     marks: list({
       type: Type.OBJECT,
       properties: {
@@ -115,17 +124,20 @@ function cleanMarks(value: unknown, risk: unknown): Mark[] {
     });
 }
 
-function toVerdict(v: Record<string, unknown>): Verdict {
+function toVerdict(v: Record<string, unknown>, hasAudio = false): Verdict {
   const links = v.links ?? [];
   if (!["scam", "suspicious", "safe"].includes(v.risk as string) || !isText(v.scam_type) || !isText(v.summary) ||
       !isTextList(v.red_flags) || !isTextList(v.next_steps) || !isText(v.practice_scenario) || !isTextList(links)) {
     throw unreadable();
   }
   const known = SCENARIOS.some((s) => s.id === v.practice_scenario);
+  const rawTranscript = hasAudio && isText(v.transcript) ? v.transcript.trim() : "";
+  const transcript = rawTranscript ? redactNumbers(rawTranscript).slice(0, 3000) : "";
+  const marks = cleanMarks(v.marks, v.risk).map((m) => hasAudio ? { ...m, quote: redactNumbers(m.quote), box: [] } : m);
   return {
     risk: v.risk as Verdict["risk"], scam_type: v.scam_type, summary: v.summary, red_flags: v.red_flags,
     next_steps: v.next_steps, practice_scenario: known ? v.practice_scenario : "none", links,
-    marks: cleanMarks(v.marks, v.risk),
+    transcript, marks,
   };
 }
 
@@ -144,21 +156,38 @@ function toScorecard(v: Record<string, unknown>): Scorecard {
 }
 
 export interface GeminiOptions {
-  apiKey: string; models: string[]; thinking: string; scoreThinking: string; retryDelayMs?: number;
+  apiKey: string; models: string[]; thinking: string; scoreThinking: string; ttsModel?: string; retryDelayMs?: number;
   client?: Pick<GoogleGenAI, "models">;
+  audioClient?: { interactions: { create: (req: any, opts?: any) => Promise<any> } };
 }
 
 /** Calls the main model first. If its quota runs out (429) or it is missing (404), moves to the next one. */
 export class GeminiService {
   private client: Pick<GoogleGenAI, "models">;
+  private audioClient?: { interactions: { create: (req: any, opts?: any) => Promise<any> } };
   private models: string[];
+  private ttsModel: string;
   private skipUntil = new Map<string, number>();
+  private speakSkipUntil = 0;
   private noThinking = new Set<string>();
 
   constructor(private options: GeminiOptions) {
     this.models = [...new Set(options.models)];
+    this.ttsModel = options.ttsModel || DEFAULT_TTS_MODEL;
     this.client = options.client ??
       new GoogleGenAI({ apiKey: options.apiKey });
+    this.audioClient = options.audioClient;
+  }
+
+  private getAudioClient() {
+    if (!this.audioClient) {
+      this.audioClient = new GoogleGenAI({
+        apiKey: this.options.apiKey,
+        apiVersion: "v1beta",
+        httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+      });
+    }
+    return this.audioClient;
   }
 
   private modelsToTry(): string[] {
@@ -175,7 +204,9 @@ export class GeminiService {
   /** Runs `call` on each model until one answers. A quick failure gets one retry; a slow failure or a
    *  timeout moves straight to the next model. `canSwitch` stops a change in the middle of a reply. */
   private async withModels<T>(
-    call: (model: string, httpOptions: { timeout: number }) => Promise<T>, canSwitch = () => true,
+    call: (model: string, httpOptions: { timeout: number }) => Promise<T>,
+    canSwitch = () => true,
+    firstTimeoutMs = FIRST_TIMEOUT_MS,
   ): Promise<T> {
     const deadline = Date.now() + TOTAL_TIMEOUT_MS;
     const models = [...this.modelsToTry()];
@@ -184,7 +215,7 @@ export class GeminiService {
       let retried = false;
       for (;;) {
         const started = Date.now();
-        const limit = index < models.length - 1 ? FIRST_TIMEOUT_MS : LAST_TIMEOUT_MS;
+        const limit = index < models.length - 1 ? firstTimeoutMs : LAST_TIMEOUT_MS;
         const timeout = Math.min(limit, deadline - started);
         if (timeout < 1000) throw last ?? new GeminiResponseError("AI took too long to answer. Please try again.");
         try {
@@ -215,7 +246,10 @@ export class GeminiService {
     throw last ?? new GeminiResponseError("No Gemini models available.");
   }
 
-  private async json(system: string, schema: Schema, maxOutputTokens: number, thinking: string, contents: Content[]) {
+  private async json(
+    system: string, schema: Schema, maxOutputTokens: number, thinking: string, contents: Content[],
+    firstTimeoutMs = FIRST_TIMEOUT_MS,
+  ) {
     const response = await this.withModels((model, httpOptions) =>
       this.client.models.generateContent({
         model,
@@ -228,17 +262,21 @@ export class GeminiService {
           maxOutputTokens,
           ...this.thinkingConfig(model, thinking),
         },
-      }));
+      }), () => true, firstTimeoutMs);
     return parseJson(response.text);
   }
 
-  async check(message: string | null, image: ImageInput | null, language: string): Promise<Verdict> {
+  async check(message: string | null, image: ImageInput | null, language: string, audio: AudioInput | null = null): Promise<Verdict> {
+    const prompt = audio
+      ? (message ? `Check this voice recording and message.\nMessage to check:\n${message}` : "Check the speech in this voice recording. Transcribe it word for word in its own language into transcript, then judge it.")
+      : (message ? `Message to check:\n${message}` : "Check the message in this image.");
     const parts = [
       ...(image ? [{ inlineData: { mimeType: image.mimeType, data: image.dataBase64 } }] : []),
-      { text: message ? `Message to check:\n${message}` : "Check the message in this image." },
+      ...(audio ? [{ inlineData: { mimeType: audio.mimeType, data: audio.dataBase64 } }] : []),
+      { text: prompt },
     ];
     return toVerdict(await this.json(
-      checkPrompt(language), VERDICT_SCHEMA, CHECK_MAX_TOKENS, this.options.thinking, [{ role: "user", parts }]));
+      checkPrompt(language), VERDICT_SCHEMA, CHECK_MAX_TOKENS, this.options.thinking, [{ role: "user", parts }]), Boolean(audio));
   }
 
   /** Streams the scammer's next message, piece by piece, through `onText`. */
@@ -275,6 +313,51 @@ export class GeminiService {
     const transcript = history.map((t) => `${t.role === "model" ? "Scammer" : "User"}: ${t.text}`).join("\n");
     return toScorecard(await this.json(
       scorePrompt(scenario, language), SCORECARD_SCHEMA, SCORE_MAX_TOKENS, this.options.scoreThinking,
-      [{ role: "user", parts: [{ text: `Practice chat:\n${transcript}` }] }]));
+      [{ role: "user", parts: [{ text: `Practice chat:\n${transcript}` }] }],
+      SCORE_FIRST_TIMEOUT_MS));
+  }
+
+  /** Generates a single WAV clip for practice calls only. One attempt, 9 s limit, 10 min cooldown after 429. */
+  async speak(text: string, language: string): Promise<Buffer> {
+    if (Date.now() < this.speakSkipUntil) throw new SpeakCooldownError("Voice is cooling down.");
+    const speechLang = language === "Hindi" ? "hi-IN" : language === "Telugu" ? "te-IN" : "en-US";
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), SPEAK_TIMEOUT_MS);
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const request = this.getAudioClient().interactions.create(
+        {
+          model: this.ttsModel,
+          input: [
+            {
+              type: "text",
+              text,
+              annotations: [{ type: "speech_metadata", style: "Stern, impatient caller on a phone call" }],
+            },
+          ],
+          response_format: { type: "audio" },
+          generation_config: {
+            speech_config: [{ language: speechLang, voice: "Charon" }],
+          },
+          store: false,
+        },
+        { signal: ac.signal, timeout: SPEAK_TIMEOUT_MS },
+      );
+      const interaction = await Promise.race([
+        request,
+        new Promise<never>((_, reject) => {
+          timeoutHandle = setTimeout(() => reject(new Error("Speak timed out.")), SPEAK_TIMEOUT_MS);
+        }),
+      ]);
+      const data = interaction?.output_audio?.data;
+      if (!data || typeof data !== "string") throw new GeminiResponseError("AI returned no voice audio.");
+      return Buffer.from(data, "base64");
+    } catch (err) {
+      if (status(err) === 429) this.speakSkipUntil = Date.now() + SPEAK_COOLDOWN_MS;
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+    }
   }
 }

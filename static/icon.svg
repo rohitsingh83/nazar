@@ -1,1 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><circle cx="100" cy="100" r="98" fill="#0B1F8A"/><circle cx="100" cy="100" r="67" fill="#fff"/><circle cx="100" cy="100" r="44" fill="#5CB8F2"/><circle cx="100" cy="100" r="22" fill="#070B1F"/><circle cx="90" cy="89" r="6.5" fill="#fff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+    <clipPath id="shield-clip">
+      <path d="M100 16C126 16 148 25 166 36C172 40 175 46 175 53V94C175 138 148 168 106 186C102 188 98 188 94 186C52 168 25 138 25 94V53C25 46 28 40 34 36C52 25 74 16 100 16Z"/>
+    </clipPath>
+    <clipPath id="eye-clip">
+      <path d="M46 95C61 71 79 60 100 60C121 60 139 71 154 95C139 119 121 130 100 130C79 130 61 119 46 95Z"/>
+    </clipPath>
+    <linearGradient id="shield-bg" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#1E4BFF"/>
+      <stop offset="100%" stop-color="#091B7A"/>
+    </linearGradient>
+    <radialGradient id="iris-grad" cx="42%" cy="38%" r="62%">
+      <stop offset="0%" stop-color="#8FD4FF"/>
+      <stop offset="60%" stop-color="#38A3EE"/>
+      <stop offset="100%" stop-color="#1255C2"/>
+    </radialGradient>
+  </defs>
+  <g clip-path="url(#shield-clip)">
+    <path d="M100 16C126 16 148 25 166 36C172 40 175 46 175 53V94C175 138 148 168 106 186C102 188 98 188 94 186C52 168 25 138 25 94V53C25 46 28 40 34 36C52 25 74 16 100 16Z" fill="url(#shield-bg)"/>
+    <path d="M100 16V188H25V16Z" fill="#FFFFFF" fill-opacity="0.06"/>
+  </g>
+  <path d="M100 26C122 26 142 34 158 44C162 47 165 51 165 56V93C165 131 141 158 104 175C101 176 99 176 96 175C59 158 35 131 35 93V56C35 51 38 47 42 44C58 34 78 26 100 26Z" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="2.5"/>
+  <path d="M46 95C61 71 79 60 100 60C121 60 139 71 154 95C139 119 121 130 100 130C79 130 61 119 46 95Z" fill="#FFFFFF"/>
+  <g clip-path="url(#eye-clip)">
+    <circle cx="100" cy="95" r="31" fill="#1236C9" fill-opacity="0.14"/>
+    <circle cx="100" cy="95" r="25" fill="url(#iris-grad)"/>
+    <circle cx="100" cy="95" r="18.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="1.6"/>
+    <circle cx="100" cy="95" r="12" fill="#070B1F"/>
+    <ellipse cx="94" cy="88.5" rx="4.5" ry="3.4" transform="rotate(-28 94 88.5)" fill="#FFFFFF"/>
+    <circle cx="106" cy="101.5" r="2" fill="#FFFFFF" fill-opacity="0.78"/>
+    <path d="M42 95C58 67 78 56 100 56C122 56 142 67 158 95C142 74 122 65 100 65C78 65 58 74 42 95Z" fill="#070B1F" fill-opacity="0.09"/>
+  </g>
+  <path d="M46 95C61 71 79 60 100 60C121 60 139 71 154 95" fill="none" stroke="#07134A" stroke-opacity="0.28" stroke-width="3.5" stroke-linecap="round"/>
+</svg>

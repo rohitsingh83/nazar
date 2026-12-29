@@ -8,7 +8,7 @@
 #   ./deploy.sh
 #
 # Optional: REGION (default asia-south1), SERVICE (default nazar),
-#           GEMINI_MODEL, APP_NAME
+#           GEMINI_MODEL, GEMINI_TTS_MODEL
 set -euo pipefail
 
 PROJECT_ID="${PROJECT_ID:-$(gcloud config get-value project 2>/dev/null)}"
@@ -16,10 +16,10 @@ REGION="${REGION:-asia-south1}"
 SERVICE="${SERVICE:-nazar}"
 SECRET="${SECRET:-gemini-api-key}"
 GEMINI_MODEL="${GEMINI_MODEL:-gemini-3.5-flash-lite}"
-GEMINI_FALLBACK_MODELS="${GEMINI_FALLBACK_MODELS:-gemini-3.5-flash,gemini-4-hydrogen}"
+GEMINI_FALLBACK_MODELS="${GEMINI_FALLBACK_MODELS:-gemini-3.1-flash-lite,gemini-3.5-flash,gemini-4-hydrogen}"
 GEMINI_THINKING="${GEMINI_THINKING:-low}"
-GEMINI_THINKING_SCORE="${GEMINI_THINKING_SCORE:-medium}"
-APP_NAME="${APP_NAME:-Nazar}"
+GEMINI_THINKING_SCORE="${GEMINI_THINKING_SCORE:-low}"
+GEMINI_TTS_MODEL="${GEMINI_TTS_MODEL:-gemini-3.8-flash-lite-tts}"
 
 if [[ -z "${PROJECT_ID}" ]]; then
   echo "Set PROJECT_ID or run: gcloud config set project YOUR_PROJECT_ID" >&2
@@ -67,7 +67,7 @@ else
 fi
 
 # "^@^" makes "@" the separator, so the comma-separated backup model list stays one value.
-ENV_VARS="^@^GEMINI_MODEL=${GEMINI_MODEL}@GEMINI_FALLBACK_MODELS=${GEMINI_FALLBACK_MODELS}@GEMINI_THINKING=${GEMINI_THINKING}@GEMINI_THINKING_SCORE=${GEMINI_THINKING_SCORE}@APP_NAME=${APP_NAME}"
+ENV_VARS="^@^GEMINI_MODEL=${GEMINI_MODEL}@GEMINI_FALLBACK_MODELS=${GEMINI_FALLBACK_MODELS}@GEMINI_THINKING=${GEMINI_THINKING}@GEMINI_THINKING_SCORE=${GEMINI_THINKING_SCORE}@GEMINI_TTS_MODEL=${GEMINI_TTS_MODEL}"
 
 echo "==> Building and deploying '${SERVICE}' to ${REGION}"
 gcloud run deploy "${SERVICE}" \

@@ -1,6 +1,6 @@
 /** Runs without an API key: a fake Gemini client stands in for the real one. */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createApp, settingsFromEnv } from "./app";
@@ -44,19 +44,25 @@ function fakeGemini(...replies: Reply[]) {
   return { calls, client: { models } as any };
 }
 
-async function run(fake: ReturnType<typeof fakeGemini>, use: (call: (path: string, body?: unknown) => Promise<{ status: number; text: string; json: any }>) => Promise<void>, env = {}) {
+async function run(
+  fake: ReturnType<typeof fakeGemini>,
+  use: (call: (path: string, body?: unknown) => Promise<{ status: number; text: string; json: any; headers: Headers; buffer: Buffer }>) => Promise<void>,
+  env = {},
+  audioClient?: { interactions: { create: (req: any, opts?: any) => Promise<any> } },
+) {
   const settings = settingsFromEnv({ GEMINI_API_KEY: "test", RATE_LIMIT_REQUESTS: "0", ...env });
-  const server = createApp(settings, new GeminiService({ ...settings, client: fake.client, retryDelayMs: 1 })).listen(0);
+  const server = createApp(settings, new GeminiService({ ...settings, client: fake.client, audioClient, retryDelayMs: 1 })).listen(0);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
     await use(async (path, body) => {
       const res = await fetch(base + path, body === undefined ? {} : {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
-      const text = await res.text();
+      const buffer = Buffer.from(await res.arrayBuffer());
+      const text = buffer.toString("utf8");
       let json: any = null;
       try { json = JSON.parse(text); } catch { /* not JSON */ }
-      return { status: res.status, text, json };
+      return { status: res.status, text, json, headers: res.headers, buffer };
     });
   } finally {
     server.closeAllConnections();
@@ -64,7 +70,11 @@ async function run(fake: ReturnType<typeof fakeGemini>, use: (call: (path: strin
   }
 }
 
-test("prompts and scenarios match the Python version", () => {
+test("prompts and scenarios match the Python version", (t) => {
+  if (!existsSync("app/prompts.py") || !existsSync("app/scenarios.py")) {
+    t.skip("Python app/ reference files not present in this workspace");
+    return;
+  }
   const prompts = readFileSync("app/prompts.py", "utf8");
   for (const prompt of [CHECK_PROMPT, TRAIN_PROMPT, TRAIN_CASE, TRAIN_CALL, TRAIN_START, SCORE_PROMPT]) assert.ok(prompts.includes(prompt));
   const scenarios = readFileSync("app/scenarios.py", "utf8");
@@ -233,4 +243,118 @@ test("an overloaded main model gets another chance after the backups", async () 
     assert.equal((await call("/api/check", { text: "x" })).status, 200);
   }, { GEMINI_MODEL: "main", GEMINI_FALLBACK_MODELS: "backup" });
   assert.deepEqual(fake.calls.map((c) => c.model), ["main", "main", "backup", "main"]);
+});
+
+function makeWav(payloadBytes = 100): string {
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + payloadBytes, 4);
+  header.write("WAVE", 8);
+  header.write("fmt ", 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(16000, 24);
+  header.writeUInt32LE(32000, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(payloadBytes, 40);
+  return Buffer.concat([header, Buffer.alloc(payloadBytes)]).toString("base64");
+}
+
+test("checks audio, hides transcript numbers, and keeps text-only working", async () => {
+  const wav = makeWav(64);
+  const longTranscript = "Pay now to 98765 43210 OTP 1234 " + "a".repeat(3200);
+  const fake = fakeGemini(
+    { ...VERDICT, transcript: longTranscript, marks: [{ quote: "call 98765 43210 now", trick: "Pressure", box: [10, 10, 20, 20] }] },
+    { ...VERDICT, transcript: "should be stripped" },
+  );
+  await run(fake, async (call) => {
+    const res = await call("/api/check", { audio: { mime_type: "audio/wav", data_base64: wav }, language: "English" });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.risk, "scam");
+    assert.match(res.json.transcript, /^Pay now to \[number hidden\] OTP \[number hidden\]/);
+    assert.equal(res.json.transcript.length, 3000);
+    assert.deepEqual(res.json.marks, [{ quote: "call [number hidden] now", trick: "Pressure", box: [] }]);
+    const textOnly = await call("/api/check", { text: "Hello there" });
+    assert.equal(textOnly.status, 200);
+    assert.equal(textOnly.json.transcript, "");
+  });
+  assert.equal(fake.calls[0].contents[0].parts[0].inlineData.mimeType, "audio/wav");
+  assert.equal(fake.calls[0].contents[0].parts[0].inlineData.data, wav);
+});
+
+test("rejects bad audio requests and audio plus image together", () => run(fakeGemini(VERDICT), async (call) => {
+  const status = async (body: unknown) => (await call("/api/check", body)).status;
+  const wav = makeWav(32);
+  assert.equal(await status({ audio: { mime_type: "audio/mp3", data_base64: wav } }), 415);
+  assert.equal(await status({ audio: { mime_type: "audio/wav", data_base64: "!!" } }), 400);
+  assert.equal(await status({ audio: { mime_type: "audio/wav", data_base64: Buffer.from("not a real wav file at all, just text padding here").toString("base64") } }), 400);
+  assert.equal(await status({ audio: { mime_type: "audio/wav", data_base64: makeWav(2_700_000) } }), 413);
+  assert.equal(await status({ image: PNG, audio: { mime_type: "audio/wav", data_base64: wav } }), 400);
+  assert.equal(await status({ audio: "bad" }), 422);
+}));
+
+test("score defaults to low thinking and 9s first timeout", async () => {
+  const settings = settingsFromEnv({ GEMINI_API_KEY: "test" });
+  assert.equal(settings.scoreThinking, "low");
+  assert.equal(settings.ttsModel, "gemini-3.8-flash-lite-tts");
+  const seen: any[] = [];
+  const generateContent = async (req: any) => {
+    seen.push({ model: req.model, timeout: req.config.httpOptions.timeout, level: req.config.thinkingConfig?.thinkingLevel });
+    if (seen.length === 1) throw apiError(404);
+    return { text: JSON.stringify({ ...CARD, outcome: "safe" }) };
+  };
+  const service = new GeminiService({
+    apiKey: "k", models: ["a", "b"], thinking: "low", scoreThinking: settings.scoreThinking, retryDelayMs: 1,
+    client: { models: { generateContent } } as any,
+  });
+  const card = await service.score(SCENARIOS[0], [{ role: "user", text: "No" }], "Telugu");
+  assert.equal(card.outcome, "safe");
+  assert.equal(seen[0].timeout, 9_000);
+  assert.equal(seen[0].level, "LOW");
+  assert.equal(seen[1].model, "b");
+  assert.equal(seen[1].timeout, 40_000);
+});
+
+test("/api/speak: valid, empty, too long, numbers hidden, 502 failure, and 503 cooldown", async () => {
+  const wav = Buffer.from(makeWav(32), "base64");
+  const speakCalls: any[] = [];
+  const fakeAudio = (reply: any) => ({
+    interactions: {
+      create: async (req: any) => {
+        speakCalls.push(req);
+        if (reply instanceof Error) throw reply;
+        return reply;
+      },
+    },
+  });
+
+  // Valid + numbers hidden
+  await run(fakeGemini(), async (call) => {
+    const res = await call("/api/speak", { text: "Call 98765 43210 now", language: "Telugu" });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get("content-type") || "", /audio\/wav/);
+    assert.deepEqual(res.buffer, wav);
+    assert.equal((await call("/api/speak", { text: "   ", language: "English" })).status, 422);
+    assert.equal((await call("/api/speak", { text: "x".repeat(601), language: "English" })).status, 422);
+  }, {}, fakeAudio({ output_audio: { data: wav.toString("base64"), mime_type: "audio/wav" } }));
+  assert.equal(speakCalls[0].input[0].text, "Call [number hidden] now");
+  assert.equal(speakCalls[0].generation_config.speech_config[0].language, "te-IN");
+
+  // Generic failure gives safe 502
+  await run(fakeGemini(), async (call) => {
+    const res = await call("/api/speak", { text: "Hello", language: "English" });
+    assert.equal(res.status, 502);
+    assert.ok(!res.text.includes("secret"));
+  }, {}, fakeAudio(new Error("secret tts boom")));
+
+  // 429 triggers 10 min cooldown -> 503 immediately on next request without calling TTS again
+  const countBefore = speakCalls.length;
+  await run(fakeGemini(), async (call) => {
+    assert.equal((await call("/api/speak", { text: "First", language: "English" })).status, 502);
+    assert.equal((await call("/api/speak", { text: "Second", language: "English" })).status, 503);
+  }, {}, fakeAudio(apiError(429, "quota")));
+  assert.equal(speakCalls.length - countBefore, 1);
 });

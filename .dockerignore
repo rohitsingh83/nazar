@@ -5,10 +5,11 @@ __pycache__
 *.pyc
 .pytest_cache
 .env
+app
 tests
 docs
+samples
+scripts
 node_modules
 dist
-server
-server.ts
-package*.json
+requirements*.txt

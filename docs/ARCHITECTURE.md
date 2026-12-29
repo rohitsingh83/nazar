@@ -2,45 +2,44 @@
 
 ```mermaid
 flowchart LR
-    U[Browser<br/>Check + Practise UI<br/>EN · HI · TE] -- "POST /api/check<br/>screenshot / text" --> CR
-    U -- "POST /api/train/stream<br/>POST /api/train/score" --> CR
-    subgraph GCP[Google Cloud · asia-south1]
-        CR[Cloud Run · FastAPI<br/>validation · rate limit · number redaction]
-        SM[(Secret Manager<br/>Gemini key · Safe Browsing key)]
-        LOG[Cloud Logging]
-        SM -- env vars --> CR
-        CR -- JSON logs --> LOG
+    U["Browser<br/>Check · Practise · I paid<br/>EN · HI · TE"] -- "screenshot, voice note (16 kHz WAV) or text" --> CR
+    U -- "practice replies" --> CR
+    subgraph GCP["Google Cloud"]
+        CR["Cloud Run · Node.js + Express<br/>validation · rate limits · number hiding"]
+        SM[("Gemini key<br/>server-side secret")]
+        LOG["Cloud Logging"]
+        SM --> CR
+        CR -- "errors" --> LOG
     end
-    CR -- "google-genai SDK" --> G[Gemini API]
-    G -- "Check: JSON verdict + links<br/>Train: streamed role-play<br/>Score: JSON scorecard" --> CR
-    CR -- "links typed + links read from screenshot" --> SB[Google Safe Browsing<br/>v4 Lookup API]
-    SB -- "known dangerous?" --> CR
-    CR -- "JSON / Server-Sent Events" --> U
+    CR -- "@google/genai SDK" --> G["Gemini API"]
+    G -- "Check: verdict, marks, transcript (JSON)<br/>Practise: streamed role-play<br/>Score: scorecard (JSON)<br/>Voice: speech (WAV)" --> CR
+    CR -. "optional link check" .-> SB["Google Safe Browsing"]
+    CR -- "JSON · Server-Sent Events · audio" --> U
 ```
 
-> **Two interchangeable servers.** The diagram shows the Python (FastAPI) server deployed with `deploy.sh`.
-> The same app also has a Node.js (Express) server in `server.ts` and `server/`, for publishing from Google
-> AI Studio to Cloud Run. There, AI Studio supplies the Gemini key as a server-side secret. Endpoints,
-> prompts and safety rules are identical, and both use the page in `static/`.
+> The diagram shows the **live app**: the Node.js server in `server.ts` and `server/`, published from Google AI Studio
+> to Cloud Run. The first version of the server, in Python (`app/`), is kept for reference.
+> Safe Browsing is built in but switched off in the live app, because it needs its own key.
 
-## Three Gemini calls, one link check
+## Four Gemini calls, one link check
 
 | Call | Input | Feature | Output |
 |---|---|---|---|
-| **Check** | screenshot and/or text, language | Gemini multimodal input + structured output (`response_schema` = `Verdict`) | risk, scam type, red flags, next steps, matching scenario, every link it can see, and up to 5 `marks`: exact quotes with their box on the screenshot, drawn on the user's own message |
+| **Check** | screenshot or voice note and/or text, language | Gemini multimodal input + structured output (`response_schema` = `Verdict`) | risk, scam type, red flags, next steps, matching scenario, every link it can see, and up to 5 `marks`: exact quotes with their box on the screenshot, drawn on the user's own message. For audio, also a word-for-word `transcript` with numbers hidden |
 | **Link check** | links typed by the user + links Gemini read from the image | Google Safe Browsing (not AI) | each link `dangerous` or `not_listed`; a dangerous link makes the verdict `scam` |
 | **Train** | scenario, chat history, reply, language, optionally the scam just checked (`case`) and `call` mode | Gemini system-prompted role-play, streaming | the scammer's next message, ending with `[Scam ended]` when the chat is over |
 | **Score** | scenario, full chat, language | Gemini structured output (`response_schema` = `Scorecard`) | score, outcome, each trick spotted or missed, tips |
+| **Voice** | the scammer's line, language | Gemini text-to-speech | WAV audio for practice calls. One try, 9 seconds; after a quota error it rests for 10 minutes. The browser voice is the backup |
 
 ## Components
 
 | Part | What it does |
 |---|---|
-| **Frontend** (`static/`) | One living eye that shows the state (idle, scanning, scam, suspicious, safe) and three tabs: Check, Practise, I paid. Fully translated (`i18n.js`), with Noto fonts bundled for Hindi and Telugu. Marked message, Listen and practice calls (browser speech), warning picture (canvas), best scores and complaint notes (kept in the browser). Large photos are shrunk before upload. Server text is inserted with `textContent` only. |
-| **API** (`app/main.py`) | Validates input (image type and size, language, history length), applies a per-IP rate limit, hides digit runs in practice replies, merges Gemini's verdict with Safe Browsing results. |
-| **Gemini layer** (`app/gemini.py`, `app/prompts.py`) | Builds requests with a 60s timeout, 1 retry on 429/500/503, output token caps, automatic switching to backup models when a model's quota runs out (never mid-reply), and a per-call thinking level (low for Check and chat, medium for scoring, with automatic fallback); parses JSON into Pydantic models, raises `GeminiResponseError` on empty/invalid responses, and keeps outputs sane (unknown scenario becomes `none`; a tricked user scores at most 40). |
-| **Link layer** (`app/links.py`) | Extracts URLs and bare domains (not emails or UPI IDs), calls Safe Browsing with a 4-second timeout; a failure never breaks the check. |
-| **Secrets** | Keys live in Secret Manager, never in the repo or the browser. |
+| **Frontend** (`static/`) | One living eye that shows the state (idle, scanning, scam, suspicious, safe) and three tabs: Check, Practise, I paid. Fully translated (`i18n.js`), with Noto fonts bundled for Hindi and Telugu. Voice notes are converted to 16 kHz WAV in the browser. Marked message, practice calls (Gemini voice, browser voice as backup), “Trap or Safe?” game (written examples, no AI), warning picture (canvas), best scores and complaint notes (kept in the browser). Large photos are shrunk before upload. Server text is inserted with `textContent` only. |
+| **API** (`server/app.ts`) | Validates input (image and WAV type and size, language, history length), applies a per-IP rate limit, hides digit runs in practice replies, merges Gemini's verdict with Safe Browsing results. |
+| **Gemini layer** (`server/gemini.ts`, `server/prompts.ts`) | Tries the main model, then the backups: 15 seconds each (9 for scoring), 40 for the last, 75 in total. Moves on at once when a model is overloaded, missing or out of quota, but never in the middle of a reply. Low thinking for speed. Checks every JSON reply before using it (an unknown scenario becomes `none`; a tricked user scores at most 40). |
+| **Link layer** (`server/links.ts`) | Extracts URLs and bare domains (not emails or UPI IDs), calls Safe Browsing with a 4-second timeout; a failure never breaks the check. |
+| **Secrets** | The Gemini key stays on the server: an AI Studio secret in the live app, Secret Manager with `deploy.sh`. Never in the repo or the browser. |
 
 ## Design choices
 

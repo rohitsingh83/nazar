@@ -8,10 +8,11 @@ Indians lost about ₹22,495 crore to cyber fraud in 2025, across 28.15 lakh rep
 (Ministry of Home Affairs / National Cyber Crime Reporting Portal data).
 Nazar helps at both moments that matter:
 
-- **Check:** upload a screenshot, or paste a message, link or UPI ID. The Nazar eye turns red, amber or
-  green, and Gemini **marks the tricks on your own message or screenshot**.
+- **Check:** upload a screenshot or a **voice note**, record a call, or paste a message, link or UPI ID. The Nazar eye turns red, amber or
+  green, and Gemini **marks the tricks on your own message, screenshot or call transcript**.
 - **Practise the scam you just received:** the AI scammer plays a copy of the message you checked, in a
-  chat or as a **practice phone call**. Then you get a scorecard of tricks spotted and missed.
+  chat or as a **practice phone call with a real Gemini voice**. Then you get a scorecard of tricks spotted and missed.
+- **Trap or Safe?** An 8-card swipe game to warm up. Written examples, so it works even without AI.
 - **I paid:** if money is already gone, five clear steps, a 1930 call button and notes to copy for the report.
 
 **What makes it different:** many tools stop at “this is a scam”. Nazar turns that exact scam into a rehearsal.
@@ -25,9 +26,14 @@ Everything works in **English, हिन्दी and తెలుగు**: the 
 Built for Gemini 4 Sprints, Hyderabad (Finance track) with the Gemini API, Google AI Studio and Cloud Run.
 The live app uses `gemini-3.5-flash-lite` first, with `gemini-3.1-flash-lite`, `gemini-3.5-flash` and `gemini-4-hydrogen` as backups.
 
-**Timeline:** the first version (Check, Practise, scorecard, three languages) was prepared before the event.
-On 28 December: the new design and living eye, marked tricks, practice based on the checked scam, practice
-calls, the “I paid” page, the family warning picture and practice progress.
+**Timeline and tools**
+
+- Before the event: the first version (Check, practice chat, scorecard, three languages).
+- 28 December: new design, marked tricks, practice from the checked scam, practice calls, the “I paid” page, the
+  family warning picture and practice progress.
+- 29 December, built in **Google AI Studio** by its Gemini agent: the shield logo, voice-note and call checking,
+  the Gemini voice for practice calls, the “Trap or Safe?” game, the animations and the laptop layout.
+- Earlier versions were written with the help of AI coding assistants (Claude and Google Antigravity).
 
 ## Screenshots
 
@@ -78,53 +84,39 @@ Add one in `app/scenarios.py` (plus its Hindi and Telugu title in `static/i18n.j
 - Large photos are shrunk in the browser before upload.
 - Verdicts and scores say their meaning in words as well as colour; keyboard focus is visible.
 
-## Two servers, one app
-
-The page in `static/` is shared. Pick whichever server suits where you deploy:
+## Two servers
 
 | Server | Files | Used for |
 |---|---|---|
-| **Node.js** (TypeScript, Express) | `server.ts`, `server/` | Google AI Studio, which publishes to Cloud Run |
-| **Python** (FastAPI) | `app/`, `Dockerfile`, `deploy.sh` | Direct Cloud Run deploys and Antigravity |
-
-Both have the same endpoints, prompts, scenarios and safety rules. If you change a prompt or scenario,
-change it in both; `npm test` fails if they differ. One difference: the Node.js server gives up on a slow
-model sooner (15 seconds, then the next model), because that is the one running live.
-
-```bash
-npm install
-npm test                               # no API key needed
-GEMINI_API_KEY=your-key npm run dev    # http://localhost:3000
-```
+| **Node.js** (TypeScript, Express) | `server.ts`, `server/`, `Dockerfile`, `deploy.sh` | **The live app**, published from Google AI Studio to Cloud Run |
+| **Python** (FastAPI) | `app/`, `tests/` | The first version, kept for reference. It has the same prompts, but no voice-note checking and no Gemini voice |
 
 ## Project layout
 
 ```
-app/
-  main.py        routes, validation, rate limit, streaming
-  gemini.py      Gemini calls: check (JSON), train (stream), score (JSON)
-  prompts.py     the three system prompts (tune these!)
-  links.py       link extraction + Google Safe Browsing lookup
-  scenarios.py   training scenarios
-  models.py      request/response schemas (also Gemini response schemas)
-static/          index.html, app.js, i18n.js (translations), style.css, fonts/
+server.ts, server/
+  app.ts         routes, validation, rate limits, streaming
+  gemini.ts      every Gemini call: check, practice chat, score, voice
+  prompts.ts     the system prompts
+  scenarios.ts   the six practice scenarios
+  links.ts       link extraction + Google Safe Browsing lookup
+static/          index.html, app.js, i18n.js (three languages), style.css, fonts/, samples/
+app/, tests/     the first version of the server, in Python
 samples/         fictional scam screenshots for demos
-tests/           pytest suite (fake Gemini and Safe Browsing, no keys needed)
-docs/            architecture, demo script, sprint-day checklist
-deploy.sh        one-command Cloud Run deploy
+docs/            architecture, demo script, checklist
+Dockerfile, deploy.sh   one-command Cloud Run deploy
 ```
 
 ## Run locally
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-make install
-cp .env.example .env        # put your Gemini API key in .env
-make dev                    # http://localhost:8080
-make test
+npm install
+GEMINI_API_KEY=your-key npm run dev    # http://localhost:3000
+npm run lint && npm test               # no API key needed
 ```
 
-Try it with the images in `samples/`: three scams and one normal delivery SMS.
+Get a free key at https://aistudio.google.com/apikey. Try the sample buttons on the first screen,
+or the images in `samples/`: three scams and one normal delivery SMS.
 
 ## Deploy to Cloud Run
 
@@ -153,11 +145,10 @@ The Safe Browsing API is for non-commercial use; a commercial version should use
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Any model your key can call |
 | `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite,gemini-3.5-flash,gemini-4-hydrogen` | Backup models tried in order when the main model hits its quota (429) or isn't available (404); a failed model is skipped for 1 min (per-minute quota), 1 h (daily quota) or 6 h (missing). Empty = no backups |
 | `GEMINI_THINKING` | `low` | Thinking level for Check and the scammer chat (`minimal`/`low`/`medium`/`high`/`off`); lower is faster |
-| `GEMINI_THINKING_SCORE` | `medium` | Thinking level for scoring |
+| `GEMINI_THINKING_SCORE` | `low` | Thinking level for scoring |
+| `GEMINI_TTS_MODEL` | `gemini-3.8-flash-lite-tts` | Voice for practice calls. If it fails, the browser voice is used |
 | `SAFE_BROWSING_API_KEY` | — | Optional; turns on the link check |
-| `APP_NAME` | `Nazar` | Title shown in the UI |
 | `RATE_LIMIT_REQUESTS` / `RATE_LIMIT_WINDOW_SECONDS` | `30` / `60` | Per-IP limit |
-| `MAX_IMAGE_BYTES` | 5 MB | Screenshot size limit |
 
 ## API
 
@@ -165,11 +156,13 @@ The Safe Browsing API is for non-commercial use; a commercial version should use
 |---|---|---|---|
 | GET | `/api/health` | — | status, model, which keys are set |
 | GET | `/api/scenarios` | — | `[{id, title, teaser}]` |
-| POST | `/api/check` | `{text?, image?, language}` | verdict + `links`, `link_checks[]`, `safe_browsing` (`checked` / `no_links` / `unavailable` / `off`) |
+| POST | `/api/check` | `{text?, image? or audio?, language}` | verdict + `marks[]`, `transcript`, `links`, `link_checks[]`, `safe_browsing` (`checked` / `no_links` / `unavailable` / `off`) |
 | POST | `/api/train/stream` | `{scenario_id, history[], message?, language}` | SSE: `chunk`, `done`, `error` |
 | POST | `/api/train/score` | `{scenario_id, history[], language}` | `{score, outcome, summary, tricks[], tips[]}` |
 
-`language` is `English`, `Hindi` or `Telugu`. `image` is `{mime_type, data_base64}`.
+`POST /api/speak` with `{text, language}` returns the scammer's line as WAV (at most 8 per visitor in 10 minutes).
+
+`language` is `English`, `Hindi` or `Telugu`. `image` and `audio` are `{mime_type, data_base64}`; audio is WAV up to 2.5 MB.
 To start a practice chat, send no history and no message.
 
 ## Troubleshooting

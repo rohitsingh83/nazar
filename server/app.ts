@@ -1,12 +1,16 @@
 /** Nazar's web server in Node.js. Same endpoints and page as the Python version in app/. */
 import path from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
-import { GeminiResponseError, GeminiService, redactNumbers, type ImageInput, type Turn } from "./gemini";
+import { GeminiResponseError, GeminiService, SpeakCooldownError, redactNumbers, type AudioInput, type ImageInput, type Turn } from "./gemini";
 import { MAX_LINKS, extractUrls, safeBrowsingCheck } from "./links";
 import { SCENARIOS, findScenario } from "./scenarios";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_AUDIO_BYTES = Math.floor(2.5 * 1024 * 1024);
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"];
+const AUDIO_TYPES = ["audio/wav"];
+const SPEAK_LIMIT = 8;
+const SPEAK_WINDOW_MS = 10 * 60_000;
 const LANGUAGES = ["English", "Hindi", "Telugu"];
 const UNAVAILABLE = "AI service is temporarily unavailable. Please try again.";
 
@@ -15,7 +19,7 @@ class HttpError extends Error {
 }
 
 export interface Settings {
-  apiKey: string; safeBrowsingKey: string; models: string[]; thinking: string; scoreThinking: string;
+  apiKey: string; safeBrowsingKey: string; models: string[]; ttsModel: string; thinking: string; scoreThinking: string;
   rateLimit: number; rateWindowMs: number;
 }
 
@@ -27,8 +31,9 @@ export function settingsFromEnv(env = process.env): Settings {
     apiKey: env.GEMINI_API_KEY ?? "",
     safeBrowsingKey: env.SAFE_BROWSING_API_KEY ?? "",
     models: [env.GEMINI_MODEL || "gemini-3.5-flash-lite", ...backups],
+    ttsModel: env.GEMINI_TTS_MODEL || "gemini-3.8-flash-lite-tts",
     thinking: env.GEMINI_THINKING ?? "low",
-    scoreThinking: env.GEMINI_THINKING_SCORE ?? "medium",
+    scoreThinking: env.GEMINI_THINKING_SCORE ?? "low",
     rateLimit: number(env.RATE_LIMIT_REQUESTS, 30),
     rateWindowMs: number(env.RATE_LIMIT_WINDOW_SECONDS, 60) * 1000,
   };
@@ -64,11 +69,26 @@ function history(body: Body, minimum: number): Turn[] {
 }
 function image(body: Body): ImageInput | null {
   if (body.image == null) return null;
+  if (typeof body.image !== "object") throw new HttpError(422, "Invalid image.");
   const { mime_type: mimeType, data_base64: data } = body.image as Record<string, unknown>;
   if (typeof mimeType !== "string" || typeof data !== "string") throw new HttpError(422, "Invalid image.");
   if (!IMAGE_TYPES.includes(mimeType)) throw new HttpError(415, `Unsupported image type: ${mimeType}`);
   if (data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new HttpError(400, "Image is not valid base64.");
   if (Buffer.byteLength(data, "base64") > MAX_IMAGE_BYTES) throw new HttpError(413, "Image is too large (max 5 MB).");
+  return { mimeType, dataBase64: data };
+}
+function audio(body: Body): AudioInput | null {
+  if (body.audio == null) return null;
+  if (typeof body.audio !== "object") throw new HttpError(422, "Invalid audio.");
+  const { mime_type: mimeType, data_base64: data } = body.audio as Record<string, unknown>;
+  if (typeof mimeType !== "string" || typeof data !== "string") throw new HttpError(422, "Invalid audio.");
+  if (!AUDIO_TYPES.includes(mimeType)) throw new HttpError(415, `Unsupported audio type: ${mimeType}`);
+  if (!data || data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new HttpError(400, "Audio is not valid base64.");
+  const bytes = Buffer.from(data, "base64");
+  if (bytes.length > MAX_AUDIO_BYTES) throw new HttpError(413, "Audio is too large (max 2.5 MB).");
+  if (bytes.length < 44 || bytes.subarray(0, 4).toString("ascii") !== "RIFF" || bytes.subarray(8, 12).toString("ascii") !== "WAVE") {
+    throw new HttpError(400, "Audio must be a valid WAV file.");
+  }
   return { mimeType, dataBase64: data };
 }
 
@@ -89,9 +109,11 @@ export function createApp(settings: Settings, injected?: GeminiService) {
 
   // Simple in-memory limit per visitor. Google's proxy adds the real address last in X-Forwarded-For.
   const hits = new Map<string, number[]>();
+  const speakHits = new Map<string, number[]>();
+  const visitorOf = (req: Request) => req.get("x-forwarded-for")?.split(",").pop()?.trim() || req.socket.remoteAddress || "unknown";
   const rateLimit = (req: Request, _res: Response, next: NextFunction) => {
     if (settings.rateLimit <= 0) return next();
-    const visitor = req.get("x-forwarded-for")?.split(",").pop()?.trim() || req.socket.remoteAddress || "unknown";
+    const visitor = visitorOf(req);
     const now = Date.now();
     const recent = (hits.get(visitor) ?? []).filter((t) => now - t <= settings.rateWindowMs);
     if (recent.length >= settings.rateLimit) {
@@ -100,6 +122,16 @@ export function createApp(settings: Settings, injected?: GeminiService) {
     if (hits.size > 5000) hits.clear();
     hits.set(visitor, [...recent, now]);
     next();
+  };
+  const speakRateLimit = (req: Request) => {
+    const visitor = visitorOf(req);
+    const now = Date.now();
+    const recent = (speakHits.get(visitor) ?? []).filter((t) => now - t <= SPEAK_WINDOW_MS);
+    if (recent.length >= SPEAK_LIMIT) {
+      throw new HttpError(429, "Too many voice requests right now. Please read the call.");
+    }
+    if (speakHits.size > 5000) speakHits.clear();
+    speakHits.set(visitor, [...recent, now]);
   };
 
   app.disable("x-powered-by");
@@ -127,9 +159,11 @@ export function createApp(settings: Settings, injected?: GeminiService) {
     const text = optionalText(body, "text", 5000)?.trim() || null;
     const lang = language(body);
     const picture = image(body);
-    if (!text && !picture) throw new HttpError(400, "Add a screenshot or paste the message to check.");
+    const clip = audio(body);
+    if (picture && clip) throw new HttpError(400, "Send either a screenshot or a voice note, not both.");
+    if (!text && !picture && !clip) throw new HttpError(400, "Add a screenshot, a voice note, or paste the message to check.");
     const ai = gemini();
-    const verdict = await ai.check(text, picture, lang).catch((err) => { throw aiError("check", err); });
+    const verdict = await ai.check(text, picture, lang, clip).catch((err) => { throw aiError("check", err); });
 
     // Links typed by the user plus links Gemini read from the screenshot
     const links = extractUrls(text);
@@ -178,6 +212,23 @@ export function createApp(settings: Settings, injected?: GeminiService) {
     if (!turns.some((t) => t.role === "user")) throw new HttpError(400, "Reply to the scammer at least once before scoring.");
     const ai = gemini();
     res.json(await ai.score(chosen, turns, lang).catch((err) => { throw aiError("score", err); }));
+  });
+
+  app.post("/api/speak", async (req, res) => {
+    const body: Body = req.body ?? {};
+    const raw = optionalText(body, "text", 600);
+    const text = raw?.trim() || "";
+    if (!text) throw new HttpError(422, "Text must be 1 to 600 characters.");
+    const lang = language(body);
+    speakRateLimit(req);
+    const ai = gemini();
+    try {
+      const wav = await ai.speak(redactNumbers(text), lang);
+      res.set({ "Content-Type": "audio/wav", "Cache-Control": "no-store" }).send(wav);
+    } catch (err) {
+      if (err instanceof SpeakCooldownError) throw new HttpError(503, UNAVAILABLE);
+      throw aiError("speak", err);
+    }
   });
 
   app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
