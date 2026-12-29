@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createApp, settingsFromEnv } from "./app";
-import { GeminiService, redactNumbers, shortenForSpeech } from "./gemini";
+import { GeminiService, isDailyQuotaError, nextPacificMidnightMs, redactNumbers, shortenForSpeech, wrapPcmAsWav, type AudioClient } from "./gemini";
 import { extractUrls } from "./links";
 import { CHECK_PROMPT, SCORE_PROMPT, TRAIN_CALL, TRAIN_CASE, TRAIN_PROMPT, TRAIN_START } from "./prompts";
 import { SCENARIOS } from "./scenarios";
@@ -48,7 +48,7 @@ async function run(
   fake: ReturnType<typeof fakeGemini>,
   use: (call: (path: string, body?: unknown) => Promise<{ status: number; text: string; json: any; headers: Headers; buffer: Buffer }>) => Promise<void>,
   env = {},
-  audioClient?: { interactions: { create: (req: any, opts?: any) => Promise<any> } },
+  audioClient?: AudioClient,
 ) {
   const settings = settingsFromEnv({ GEMINI_API_KEY: "test", RATE_LIMIT_REQUESTS: "0", ...env });
   const server = createApp(settings, new GeminiService({ ...settings, client: fake.client, audioClient, retryDelayMs: 1 })).listen(0);
@@ -86,6 +86,8 @@ test("page, health, config and scenarios", () => run(fakeGemini(), async (call) 
   assert.equal((await call("/static/i18n.js")).status, 200);
   const health = await call("/api/health");
   assert.equal(health.json.api_key_configured, true);
+  assert.equal(health.json.tts_model, "gemini-3.8-flash-lite-tts");
+  assert.deepEqual(health.json.tts_fallback_models, ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview"]);
   assert.ok(!health.text.includes("test"));
   assert.equal((await call("/api/scenarios")).json.length, 6);
 }));
@@ -394,12 +396,12 @@ test("/api/speak: valid, empty, too long, numbers hidden, shortened, >=10s API d
     assert.ok(!res.text.includes("secret"));
   }, {}, fakeAudio(new Error("secret tts boom")));
 
-  // 429 triggers 10 min cooldown -> 503 immediately on next request without calling TTS again
+  // 429 with empty fallback list behaves as today: 502 then immediate 503 cooldown without calling TTS again
   const countBefore = speakCalls.length;
   await run(fakeGemini(), async (call) => {
     assert.equal((await call("/api/speak", { text: "First", language: "English" })).status, 502);
     assert.equal((await call("/api/speak", { text: "Second", language: "English" })).status, 503);
-  }, {}, fakeAudio(apiError(429, "quota")));
+  }, { GEMINI_TTS_FALLBACK_MODELS: "" }, fakeAudio(apiError(429, "quota")));
   assert.equal(speakCalls.length - countBefore, 1);
 
   // first_line: true keeps API deadline >= 10s and aborts locally at 10s (vs 6s default)
@@ -427,17 +429,180 @@ test("speak first_line uses 10s local abort vs 6s for later lines", async () => 
       },
     },
   };
-  const service = new GeminiService({
+  const makeService = () => new GeminiService({
     apiKey: "k", models: ["a"], thinking: "low", scoreThinking: "low", ttsModel: "tts",
     client: { models: {} } as any,
     audioClient: slowAudio,
   });
-  await assert.rejects(() => service.speak("Later line", "English", false));
-  await assert.rejects(() => service.speak("First line", "English", true));
+  await assert.rejects(() => makeService().speak("Later line", "English", false));
+  await assert.rejects(() => makeService().speak("First line", "English", true));
   assert.equal(seenSignals.length, 2);
   assert.ok(seenSignals[0].ms >= 5_500 && seenSignals[0].ms < 7_500, `expected ~6s abort, got ${seenSignals[0].ms}ms`);
   assert.ok(seenSignals[1].ms >= 9_500 && seenSignals[1].ms < 11_500, `expected ~10s abort, got ${seenSignals[1].ms}ms`);
   assert.ok(seenSignals[0].apiTimeout >= 10_000);
   assert.ok(seenSignals[1].apiTimeout >= 10_000);
 });
+
+test("speak fallback: main 429 then backup answers, separate cooldowns, daily reset, PCM WAV wrap, all resting -> 503", async () => {
+  const wav = Buffer.from(makeWav(32), "base64");
+  const rawPcm = Buffer.alloc(4800, 1); // 0.1s @ 24kHz mono 16-bit
+  const wrapped = wrapPcmAsWav(rawPcm, 24000, 1, 16);
+  assert.equal(wrapped.subarray(0, 4).toString("ascii"), "RIFF");
+  assert.equal(wrapped.subarray(8, 12).toString("ascii"), "WAVE");
+  assert.equal(wrapped.readUInt32LE(24), 24000);
+  assert.equal(wrapped.readUInt16LE(22), 1);
+  assert.equal(wrapped.length, 44 + rawPcm.length);
+  // Already-WAV buffers pass through untouched
+  assert.equal(wrapPcmAsWav(wav), wav);
+
+  // Daily quota helper and next Pacific midnight helper
+  assert.equal(isDailyQuotaError(apiError(429, "limit: 10 requests per day on Free Tier")), true);
+  assert.equal(isDailyQuotaError(Object.assign(new Error("quota"), { details: [{ quotaId: "GenerateRequestsPerDayPerProject" }] })), true);
+  assert.equal(isDailyQuotaError(apiError(429, "rate limit per minute")), false);
+  const sampleNow = Date.UTC(2026, 11, 29, 8, 40, 0); // 2026-12-29 00:40 PST
+  const nextMidnight = nextPacificMidnightMs(sampleNow);
+  assert.equal(nextMidnight, Date.UTC(2026, 11, 30, 8, 0, 0)); // 2026-12-30 00:00 PST
+
+  // 1) Main 429 (daily) -> backup interactions model succeeds; next call skips main
+  const calls1: string[] = [];
+  const fakeChain: AudioClient = {
+    interactions: {
+      create: async (req: any) => {
+        calls1.push(req.model);
+        if (req.model === "main-tts") throw apiError(429, "limit: 10 requests per day on Free Tier");
+        if (req.model === "backup-a") return { output_audio: { data: wav.toString("base64"), mime_type: "audio/wav" } };
+        throw apiError(500, "unexpected");
+      },
+    },
+    models: {
+      generateContent: async (req: any) => {
+        calls1.push(`gc:${req.model}`);
+        return { candidates: [{ content: { parts: [{ inlineData: { data: rawPcm.toString("base64"), mimeType: "audio/l16; rate=24000; channels=1" } }] } }] };
+      },
+    },
+  };
+
+  await run(fakeGemini(), async (call) => {
+    const r1 = await call("/api/speak", { text: "Hello one", language: "English" });
+    assert.equal(r1.status, 200);
+    assert.deepEqual(r1.buffer, wav);
+    const r2 = await call("/api/speak", { text: "Hello two", language: "English" });
+    assert.equal(r2.status, 200);
+    assert.deepEqual(r2.buffer, wav);
+  }, { GEMINI_TTS_MODEL: "main-tts", GEMINI_TTS_FALLBACK_MODELS: "backup-a,gemini-3.1-flash-tts-preview" }, fakeChain);
+  assert.deepEqual(calls1, ["main-tts", "backup-a", "backup-a"]);
+
+  // 2) Separate cooldowns + generateContent PCM wrapping + all resting gives 503 with zero calls
+  const calls2: string[] = [];
+  let failBackupA = true;
+  let failBackupB = false;
+  const fakeSeparate: AudioClient = {
+    interactions: {
+      create: async (req: any) => {
+        calls2.push(req.model);
+        if (req.model === "main-tts") throw apiError(429, "per minute quota");
+        if (req.model === "backup-a" && failBackupA) throw apiError(429, "per day quota");
+        return { output_audio: { data: wav.toString("base64"), mime_type: "audio/wav" } };
+      },
+    },
+    models: {
+      generateContent: async (req: any) => {
+        calls2.push(`gc:${req.model}`);
+        if (failBackupB) throw apiError(429, "GenerateRequestsPerDay");
+        return { candidates: [{ content: { parts: [{ inlineData: { data: rawPcm.toString("base64"), mimeType: "audio/l16; rate=24000; channels=1" } }] } }] };
+      },
+    },
+  };
+
+  await run(fakeGemini(), async (call) => {
+    // main-tts 429 (10m) -> backup-a 429 (daily) -> gemini-3.1-flash-tts-preview succeeds with wrapped WAV
+    const r1 = await call("/api/speak", { text: "Try fallback", language: "English" });
+    assert.equal(r1.status, 200);
+    assert.equal(r1.buffer.subarray(0, 4).toString("ascii"), "RIFF");
+    assert.equal(r1.buffer.subarray(8, 12).toString("ascii"), "WAVE");
+    assert.equal(r1.buffer.length, 44 + rawPcm.length);
+
+    // Now make the last model 429 too
+    failBackupB = true;
+    const r2 = await call("/api/speak", { text: "Fail last", language: "English" });
+    assert.equal(r2.status, 502);
+
+    // All three resting -> immediate 503 with ZERO extra calls
+    const countBefore503 = calls2.length;
+    const r3 = await call("/api/speak", { text: "All resting", language: "English" });
+    assert.equal(r3.status, 503);
+    assert.equal(calls2.length, countBefore503);
+  }, { GEMINI_TTS_MODEL: "main-tts", GEMINI_TTS_FALLBACK_MODELS: "backup-a,gemini-3.1-flash-tts-preview" }, fakeSeparate);
+  assert.deepEqual(calls2, ["main-tts", "backup-a", "gc:gemini-3.1-flash-tts-preview", "gc:gemini-3.1-flash-tts-preview"]);
+  assert.equal(failBackupA, true);
+
+  // 3) Empty GEMINI_TTS_FALLBACK_MODELS parses to []
+  assert.deepEqual(settingsFromEnv({ GEMINI_API_KEY: "k", GEMINI_TTS_FALLBACK_MODELS: "" }).ttsFallbackModels, []);
+});
+
+test("speak passes maxRetries: 0 / attempts: 1, falls back fast on 429, and rests timed-out model for 60s", async () => {
+  const wav = Buffer.from(makeWav(32), "base64");
+  const rawPcm = Buffer.alloc(4800, 1);
+  const seenOpts: any[] = [];
+  const seenGcOpts: any[] = [];
+
+  // A) maxRetries: 0 + main 429 -> backup answers in well under 1 second
+  const fastClient: AudioClient = {
+    interactions: {
+      create: async (req: any, opts: any) => {
+        seenOpts.push({ model: req.model, maxRetries: opts?.maxRetries, timeout: opts?.timeout });
+        if (req.model === "main-tts") throw apiError(429, "limit reached");
+        return { output_audio: { data: wav.toString("base64"), mime_type: "audio/wav" } };
+      },
+    },
+    models: {
+      generateContent: async (req: any) => {
+        seenGcOpts.push({ model: req.model, attempts: req.config?.httpOptions?.retryOptions?.attempts });
+        return { candidates: [{ content: { parts: [{ inlineData: { data: rawPcm.toString("base64"), mimeType: "audio/l16; rate=24000; channels=1" } }] } }] };
+      },
+    },
+  };
+  await run(fakeGemini(), async (call) => {
+    const t0 = Date.now();
+    const res = await call("/api/speak", { text: "Quick test", language: "English" });
+    const dt = Date.now() - t0;
+    assert.equal(res.status, 200);
+    assert.ok(dt < 1000, `expected backup fallback < 1000ms, got ${dt}ms`);
+    assert.equal(res.headers.get("x-tts-model"), "backup-tts");
+  }, { GEMINI_TTS_MODEL: "main-tts", GEMINI_TTS_FALLBACK_MODELS: "backup-tts" }, fastClient);
+  assert.deepEqual(seenOpts.map((x) => ({ model: x.model, maxRetries: x.maxRetries })), [
+    { model: "main-tts", maxRetries: 0 },
+    { model: "backup-tts", maxRetries: 0 },
+  ]);
+
+  // B) generateContent TTS model passes retryOptions: { attempts: 1 }
+  await run(fakeGemini(), async (call) => {
+    const res = await call("/api/speak", { text: "GC test", language: "English" });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("x-tts-model"), "gemini-3.1-flash-tts-preview");
+  }, { GEMINI_TTS_MODEL: "gemini-3.1-flash-tts-preview", GEMINI_TTS_FALLBACK_MODELS: "" }, fastClient);
+  assert.deepEqual(seenGcOpts, [{ model: "gemini-3.1-flash-tts-preview", attempts: 1 }]);
+
+  // C) Timeout (no status code) rests the model for 60s so the next line starts with the backup
+  const timeoutCalls: string[] = [];
+  const timeoutClient: AudioClient = {
+    interactions: {
+      create: async (req: any) => {
+        timeoutCalls.push(req.model);
+        if (req.model === "slow-tts") throw new Error("Speak timed out.");
+        return { output_audio: { data: wav.toString("base64"), mime_type: "audio/wav" } };
+      },
+    },
+  };
+  await run(fakeGemini(), async (call) => {
+    const r1 = await call("/api/speak", { text: "Line one", language: "English" });
+    assert.equal(r1.status, 502);
+    const r2 = await call("/api/speak", { text: "Line two", language: "English" });
+    assert.equal(r2.status, 200);
+    assert.equal(r2.headers.get("x-tts-model"), "backup-tts");
+  }, { GEMINI_TTS_MODEL: "slow-tts", GEMINI_TTS_FALLBACK_MODELS: "backup-tts" }, timeoutClient);
+  assert.deepEqual(timeoutCalls, ["slow-tts", "backup-tts"]);
+});
+
+
 

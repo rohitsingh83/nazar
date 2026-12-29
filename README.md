@@ -148,7 +148,8 @@ The Safe Browsing API is for non-commercial use; a commercial version should use
 | `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite,gemini-3.5-flash,gemini-4-hydrogen` | Backup models tried in order when the main model hits its quota (429) or isn't available (404); a failed model is skipped for 1 min (per-minute quota), 1 h (daily quota) or 6 h (missing). Empty = no backups |
 | `GEMINI_THINKING` | `low` | Thinking level for Check and the scammer chat (`minimal`/`low`/`medium`/`high`/`off`); lower is faster |
 | `GEMINI_THINKING_SCORE` | `low` | Thinking level for scoring |
-| `GEMINI_TTS_MODEL` | `gemini-3.8-flash-lite-tts` | Voice for practice calls. If it fails, the browser voice is used |
+| `GEMINI_TTS_MODEL` | `gemini-3.8-flash-lite-tts` | Voice for practice calls |
+| `GEMINI_TTS_FALLBACK_MODELS` | `gemini-3.8-flash-tts,gemini-3.1-flash-tts-preview` | Backup voices, tried when the main one reaches its limit. If all fail, the browser voice is used |
 | `SAFE_BROWSING_API_KEY` | — | Optional; turns on the link check |
 | `RATE_LIMIT_REQUESTS` / `RATE_LIMIT_WINDOW_SECONDS` | `30` / `60` | Per-IP limit |
 

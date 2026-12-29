@@ -1,7 +1,7 @@
 /** Nazar's web server in Node.js. Same endpoints and page as the Python version in app/. */
 import path from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
-import { GeminiResponseError, GeminiService, SpeakCooldownError, redactNumbers, type AudioInput, type ImageInput, type Turn } from "./gemini";
+import { DEFAULT_TTS_FALLBACK_MODELS, GeminiResponseError, GeminiService, SpeakCooldownError, redactNumbers, type AudioInput, type ImageInput, type Turn } from "./gemini";
 import { MAX_LINKS, extractUrls, safeBrowsingCheck } from "./links";
 import { SCENARIOS, findScenario } from "./scenarios";
 
@@ -19,7 +19,9 @@ class HttpError extends Error {
 }
 
 export interface Settings {
-  apiKey: string; safeBrowsingKey: string; models: string[]; ttsModel: string; thinking: string; scoreThinking: string;
+  apiKey: string; safeBrowsingKey: string; models: string[];
+  ttsModel: string; ttsFallbackModels: string[];
+  thinking: string; scoreThinking: string;
   rateLimit: number; rateWindowMs: number;
 }
 
@@ -27,11 +29,13 @@ export function settingsFromEnv(env = process.env): Settings {
   const number = (value: string | undefined, fallback: number) =>
     value && Number.isFinite(Number(value)) ? Number(value) : fallback;
   const backups = (env.GEMINI_FALLBACK_MODELS ?? "gemini-3.1-flash-lite,gemini-3.5-flash,gemini-4-hydrogen").split(",").map((m) => m.trim()).filter(Boolean);
+  const ttsBackups = (env.GEMINI_TTS_FALLBACK_MODELS ?? DEFAULT_TTS_FALLBACK_MODELS.join(",")).split(",").map((m) => m.trim()).filter(Boolean);
   return {
     apiKey: env.GEMINI_API_KEY ?? "",
     safeBrowsingKey: env.SAFE_BROWSING_API_KEY ?? "",
     models: [env.GEMINI_MODEL || "gemini-3.5-flash-lite", ...backups],
     ttsModel: env.GEMINI_TTS_MODEL || "gemini-3.8-flash-lite-tts",
+    ttsFallbackModels: ttsBackups,
     thinking: env.GEMINI_THINKING ?? "low",
     scoreThinking: env.GEMINI_THINKING_SCORE ?? "low",
     rateLimit: number(env.RATE_LIMIT_REQUESTS, 30),
@@ -147,6 +151,8 @@ export function createApp(settings: Settings, injected?: GeminiService) {
       status: "ok",
       model: settings.models[0],
       fallback_models: settings.models.slice(1),
+      tts_model: settings.ttsModel,
+      tts_fallback_models: settings.ttsFallbackModels,
       api_key_configured: Boolean(settings.apiKey),
       safe_browsing_configured: Boolean(settings.safeBrowsingKey),
     });
@@ -225,7 +231,9 @@ export function createApp(settings: Settings, injected?: GeminiService) {
     const ai = gemini();
     try {
       const wav = await ai.speak(redactNumbers(text), lang, firstLine);
-      res.set({ "Content-Type": "audio/wav", "Cache-Control": "no-store" }).send(wav);
+      const headers: Record<string, string> = { "Content-Type": "audio/wav", "Cache-Control": "no-store" };
+      if (ai.lastSpeakModel) headers["X-TTS-Model"] = ai.lastSpeakModel;
+      res.set(headers).send(wav);
     } catch (err) {
       if (err instanceof SpeakCooldownError) throw new HttpError(503, UNAVAILABLE);
       throw aiError("speak", err);

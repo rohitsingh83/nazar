@@ -33,11 +33,85 @@ const TOTAL_TIMEOUT_MS = 75_000; // for the whole request
 const SPEAK_TIMEOUT_MS = 6_000; // local limit for later call lines so browser fallback starts sooner
 const SPEAK_FIRST_TIMEOUT_MS = 10_000; // local limit for the first line while the greeting clip plays
 const SPEAK_API_TIMEOUT_MS = 12_000; // deadline sent to Gemini (>= 10 s)
+const SPEAK_MIN_REMAINING_MS = 3_000; // never start a backup voice model with less than 3 s left
 const SPEAK_MAX_CHARS = 220; // speak at most the first two sentences / 220 chars
-const SPEAK_COOLDOWN_MS = 10 * 60_000; // stop calling TTS for 10 min after a 429
+const SPEAK_COOLDOWN_MS = 10 * 60_000; // stop calling a TTS model for 10 min after a normal 429
+const SPEAK_TIMEOUT_COOLDOWN_MS = 60_000; // rest a timed-out TTS model for 60 s so the next line uses a backup
 const FAST_FAILURE_MS = 3_000; // only a quick failure is worth retrying on the same model
 const THINKING_LEVELS = ["minimal", "low", "medium", "high"];
 const DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts";
+export const DEFAULT_TTS_FALLBACK_MODELS = ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview"];
+const GENERATE_CONTENT_TTS_MODELS = new Set([
+  "gemini-3.1-flash-tts-preview",
+  "gemini-2.5-flash-preview-tts",
+  "gemini-2.5-pro-preview-tts",
+]);
+
+/** True when a 429 error indicates a daily quota exhaustion (PerDay / per day / daily). */
+export function isDailyQuotaError(err: unknown): boolean {
+  const parts: string[] = [message(err)];
+  const e = err as Record<string, unknown> | null;
+  if (e?.details) parts.push(JSON.stringify(e.details));
+  if (e?.error) parts.push(JSON.stringify(e.error));
+  return /per\s*day|PerDay|daily/i.test(parts.join(" "));
+}
+
+/** Returns the Unix ms timestamp of the next midnight (00:00:00) in America/Los_Angeles. */
+export function nextPacificMidnightMs(nowMs = Date.now()): number {
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+  });
+  const parts = (ms: number) => Object.fromEntries(
+    fmt.formatToParts(new Date(ms)).filter((p) => p.type !== "literal").map((p) => [p.type, Number(p.value)]),
+  );
+  const now = parts(nowMs);
+  const hour = now.hour === 24 ? 0 : now.hour;
+  const asUtc = Date.UTC(now.year, now.month - 1, now.day, hour, now.minute, now.second);
+  const offsetMs = asUtc - nowMs;
+  const tomorrowMidnightUtc = Date.UTC(now.year, now.month - 1, now.day + 1, 0, 0, 0);
+  let candidate = tomorrowMidnightUtc - offsetMs;
+  const check = parts(candidate);
+  const checkHour = check.hour === 24 ? 0 : check.hour;
+  const checkAsUtc = Date.UTC(check.year, check.month - 1, check.day, checkHour, check.minute, check.second);
+  candidate = tomorrowMidnightUtc - (checkAsUtc - candidate);
+  if (candidate <= nowMs) candidate += 3600_000;
+  return candidate;
+}
+
+/** Wraps raw little-endian 16-bit PCM bytes in a RIFF/WAVE header unless already a WAV file. */
+export function wrapPcmAsWav(pcm: Buffer, sampleRate = 24000, channels = 1, bitsPerSample = 16): Buffer {
+  if (pcm.length >= 12 && pcm.subarray(0, 4).toString("ascii") === "RIFF" && pcm.subarray(8, 12).toString("ascii") === "WAVE") {
+    return pcm;
+  }
+  const byteRate = sampleRate * channels * (bitsPerSample / 8);
+  const blockAlign = channels * (bitsPerSample / 8);
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write("WAVE", 8);
+  header.write("fmt ", 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+function parsePcmMime(mimeType: string | undefined): { sampleRate: number; channels: number } {
+  const rateMatch = mimeType?.match(/rate=(\d+)/i);
+  const chMatch = mimeType?.match(/channels=(\d+)/i);
+  return {
+    sampleRate: rateMatch ? Number(rateMatch[1]) || 24000 : 24000,
+    channels: chMatch ? Number(chMatch[1]) || 1 : 1,
+  };
+}
 
 const text = (description?: string): Schema => ({ type: Type.STRING, description });
 const list = (items: Schema, description?: string): Schema => ({ type: Type.ARRAY, items, description });
@@ -173,25 +247,35 @@ function toScorecard(v: Record<string, unknown>): Scorecard {
   };
 }
 
+export type AudioClient = {
+  interactions: { create: (req: any, opts?: any) => Promise<any> };
+  models?: { generateContent: (req: any) => Promise<any> };
+};
+
 export interface GeminiOptions {
-  apiKey: string; models: string[]; thinking: string; scoreThinking: string; ttsModel?: string; retryDelayMs?: number;
+  apiKey: string; models: string[]; thinking: string; scoreThinking: string;
+  ttsModel?: string; ttsFallbackModels?: string[]; retryDelayMs?: number;
   client?: Pick<GoogleGenAI, "models">;
-  audioClient?: { interactions: { create: (req: any, opts?: any) => Promise<any> } };
+  audioClient?: AudioClient;
 }
 
 /** Calls the main model first. If its quota runs out (429) or it is missing (404), moves to the next one. */
 export class GeminiService {
   private client: Pick<GoogleGenAI, "models">;
-  private audioClient?: { interactions: { create: (req: any, opts?: any) => Promise<any> } };
+  private audioClient?: AudioClient;
   private models: string[];
   private ttsModel: string;
+  private ttsModels: string[];
   private skipUntil = new Map<string, number>();
-  private speakSkipUntil = 0;
+  private speakSkipUntil = new Map<string, number>();
   private noThinking = new Set<string>();
+  private ttsUseGenerateContent = new Set<string>(GENERATE_CONTENT_TTS_MODELS);
+  lastSpeakModel = "";
 
   constructor(private options: GeminiOptions) {
     this.models = [...new Set(options.models)];
     this.ttsModel = options.ttsModel || DEFAULT_TTS_MODEL;
+    this.ttsModels = [...new Set([this.ttsModel, ...(options.ttsFallbackModels ?? [])].filter(Boolean))];
     this.client = options.client ??
       new GoogleGenAI({ apiKey: options.apiKey });
     this.audioClient = options.audioClient;
@@ -349,50 +433,105 @@ export class GeminiService {
       SCORE_FIRST_TIMEOUT_MS));
   }
 
-  /** Generates a single WAV clip for practice calls only. One attempt, 10 s first line / 6 s later lines (>=10 s API deadline), 10 min cooldown after 429. */
+  private async speakWithModel(
+    model: string, speechText: string, speechLang: string, signal: AbortSignal, remainingMs: number,
+  ): Promise<Buffer> {
+    const audioClient = this.getAudioClient();
+    const apiTimeout = Math.max(MIN_API_TIMEOUT_MS, SPEAK_API_TIMEOUT_MS);
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const runCall = async (): Promise<Buffer> => {
+        if (this.ttsUseGenerateContent.has(model) && audioClient.models?.generateContent) {
+          const r = await audioClient.models.generateContent({
+            model,
+            contents: [{ role: "user", parts: [{ text: `Say in a stern, impatient caller tone on a phone call: ${speechText}` }] }],
+            config: {
+              responseModalities: ["AUDIO"],
+              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Charon" } } },
+              abortSignal: signal,
+              httpOptions: { timeout: apiTimeout, retryOptions: { attempts: 1 } },
+            },
+          });
+          const part = r?.candidates?.[0]?.content?.parts?.find((p: any) => p?.inlineData?.data);
+          const data = part?.inlineData?.data;
+          if (!data || typeof data !== "string") throw new GeminiResponseError("AI returned no voice audio.");
+          const { sampleRate, channels } = parsePcmMime(part.inlineData.mimeType);
+          return wrapPcmAsWav(Buffer.from(data, "base64"), sampleRate, channels, 16);
+        }
+        const interaction = await audioClient.interactions.create(
+          {
+            model,
+            input: [
+              {
+                type: "text",
+                text: speechText,
+                annotations: [{ type: "speech_metadata", style: "Stern, impatient caller on a phone call" }],
+              },
+            ],
+            response_format: { type: "audio" },
+            generation_config: {
+              speech_config: [{ language: speechLang, voice: "Charon" }],
+            },
+            store: false,
+          },
+          { signal, timeout: apiTimeout, maxRetries: 0 },
+        );
+        const data = interaction?.output_audio?.data;
+        if (!data || typeof data !== "string") throw new GeminiResponseError("AI returned no voice audio.");
+        return Buffer.from(data, "base64");
+      };
+      return await Promise.race([
+        runCall(),
+        new Promise<never>((_, reject) => {
+          timeoutHandle = setTimeout(() => reject(new Error("Speak timed out.")), remainingMs);
+        }),
+      ]);
+    } finally {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+    }
+  }
+
+  /** Generates a single WAV clip for practice calls only, trying backup TTS models on 429/404/400/5xx inside the same time limit. */
   async speak(text: string, language: string, firstLine = false): Promise<Buffer> {
-    if (Date.now() < this.speakSkipUntil) throw new SpeakCooldownError("Voice is cooling down.");
+    const now = Date.now();
+    const candidates = this.ttsModels.filter((m) => now >= (this.speakSkipUntil.get(m) ?? 0));
+    if (!candidates.length) throw new SpeakCooldownError("Voice is cooling down.");
     const speechText = shortenForSpeech(text, SPEAK_MAX_CHARS);
     if (!speechText) throw new GeminiResponseError("AI returned no voice audio.");
     const speechLang = language === "Hindi" ? "hi-IN" : language === "Telugu" ? "te-IN" : "en-US";
-    const localTimeout = firstLine ? SPEAK_FIRST_TIMEOUT_MS : SPEAK_TIMEOUT_MS;
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), localTimeout);
-    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const request = this.getAudioClient().interactions.create(
-        {
-          model: this.ttsModel,
-          input: [
-            {
-              type: "text",
-              text: speechText,
-              annotations: [{ type: "speech_metadata", style: "Stern, impatient caller on a phone call" }],
-            },
-          ],
-          response_format: { type: "audio" },
-          generation_config: {
-            speech_config: [{ language: speechLang, voice: "Charon" }],
-          },
-          store: false,
-        },
-        { signal: ac.signal, timeout: SPEAK_API_TIMEOUT_MS },
-      );
-      const interaction = await Promise.race([
-        request,
-        new Promise<never>((_, reject) => {
-          timeoutHandle = setTimeout(() => reject(new Error("Speak timed out.")), localTimeout);
-        }),
-      ]);
-      const data = interaction?.output_audio?.data;
-      if (!data || typeof data !== "string") throw new GeminiResponseError("AI returned no voice audio.");
-      return Buffer.from(data, "base64");
-    } catch (err) {
-      if (status(err) === 429) this.speakSkipUntil = Date.now() + SPEAK_COOLDOWN_MS;
-      throw err;
-    } finally {
-      clearTimeout(timer);
-      if (timeoutHandle) clearTimeout(timeoutHandle);
+    const deadline = now + (firstLine ? SPEAK_FIRST_TIMEOUT_MS : SPEAK_TIMEOUT_MS);
+
+    let lastErr: unknown = null;
+    for (const model of candidates) {
+      const remaining = deadline - Date.now();
+      if (remaining < SPEAK_MIN_REMAINING_MS) break;
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), remaining);
+      const attemptStart = Date.now();
+      try {
+        const wav = await this.speakWithModel(model, speechText, speechLang, ac.signal, remaining);
+        this.lastSpeakModel = model;
+        console.log(`speak model ${model} ok (${Date.now() - attemptStart} ms)`);
+        return wav;
+      } catch (err) {
+        lastErr = err;
+        const code = status(err);
+        const msg = message(err);
+        console.error(`speak model ${model} unavailable (${code ?? "err"}, ${Date.now() - attemptStart} ms):`, msg.slice(0, 160));
+        if (code === 429) {
+          const until = isDailyQuotaError(err) ? nextPacificMidnightMs() : Date.now() + SPEAK_COOLDOWN_MS;
+          this.speakSkipUntil.set(model, until);
+        } else if (code == null && (ac.signal.aborted || /timeout|timed out|abort/i.test(msg))) {
+          this.speakSkipUntil.set(model, Date.now() + SPEAK_TIMEOUT_COOLDOWN_MS);
+        }
+        if (code === 429 || code === 404 || code === 400 || (code != null && code >= 500)) {
+          continue;
+        }
+        break;
+      } finally {
+        clearTimeout(timer);
+      }
     }
+    throw lastErr ?? new GeminiResponseError("AI returned no voice audio.");
   }
 }
