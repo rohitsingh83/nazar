@@ -19,7 +19,7 @@ Nazar helps at both moments that matter:
 
 Everything works in **English, हिन्दी and తెలుగు**: the interface, Gemini’s answers and the read-aloud.
 
-**Live demo:** https://nazar-scam-check-204971964417.asia-east1.run.app (short link: https://nazar-scam-check.ai.studio) · **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Demo script:** [docs/DEMO.md](docs/DEMO.md)
+**Live demo:** https://nazar-scam-check.ai.studio · **Video (2 min):** https://www.youtube.com/watch?v=ySjqL3KllGY · **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · **Demo script:** [docs/DEMO.md](docs/DEMO.md)
 
 **Working on this with an AI agent?** Start with [AGENTS.md](AGENTS.md) and the step-by-step [docs/ANTIGRAVITY_PLAN.md](docs/ANTIGRAVITY_PLAN.md).
 

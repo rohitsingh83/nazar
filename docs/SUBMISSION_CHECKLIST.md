@@ -22,13 +22,13 @@
 - [ ] Stop coding about 20 minutes before the countdown ends
 
 ## Submit on Kaggle (deadline: 29 Dec 2026, 11:59 PM IST)
-- [ ] Signed in to Kaggle, phone number verified, joined the hackathon
-- [ ] Writeup: problem, who it is for, what it does, how Gemini is used, architecture picture
+- [x] Signed in to Kaggle, phone number verified, joined the hackathon
+- [x] Writeup: problem, who it is for, what it does, how Gemini is used, architecture picture
 - [x] Live link works: https://nazar-scam-check.ai.studio
 - [x] Public source repo: https://github.com/rohitsingh83/nazar
-- [ ] Demo video on YouTube (public), opened in incognito
-- [ ] Cover image added
-- [ ] Pressed **Submit** (a saved draft doesn't count)
+- [x] Demo video on YouTube (public), opened in incognito
+- [x] Cover image added
+- [x] Pressed **Submit** (a saved draft doesn't count)
 
 ## After
 - [ ] Keep the service running until judging is over
