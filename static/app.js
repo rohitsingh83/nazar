@@ -15,6 +15,7 @@ const store = {
 };
 let currentLang = I18N[store.get(LANG_KEY)] ? store.get(LANG_KEY) : "English";
 let modelName = "";
+let scoreModelName = "";
 let largeText = store.get(SIZE_KEY) === "true";
 
 // ---------------- language & text size ----------------
@@ -79,7 +80,12 @@ function renderFooter() {
     if (p === "{portal}") return portalLink();
     return p;
   }));
-  if (modelName) $("model-name").textContent = t("powered", { model: modelName });
+  if (modelName) {
+    const label = scoreModelName && scoreModelName !== modelName
+      ? t("and_join", { a: modelName, b: scoreModelName })
+      : modelName;
+    $("model-name").textContent = t("powered", { model: label });
+  }
 }
 const portalLink = () => el("a", { href: "https://cybercrime.gov.in", target: "_blank", rel: "noopener" }, "cybercrime.gov.in");
 
@@ -3099,7 +3105,8 @@ applyLanguage();
 fetch("/api/config").then((r) => r.json()).then((cfg) => {
   $("app-name").textContent = cfg.app_name;
   document.title = cfg.app_name;
-  modelName = cfg.model;
+  modelName = cfg.model || "";
+  scoreModelName = cfg.score_model || "";
   renderFooter();
 }).catch(() => {});
 loadScenarios().catch(() => {

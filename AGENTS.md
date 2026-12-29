@@ -42,8 +42,10 @@ AI Studio holds the newest code: after a change there, export it and copy `serve
 - 29 Dec, built in AI Studio: shield logo, voice-note and call checking (`audio`, `transcript`), Gemini voice for
   practice calls (`/api/speak`), “Trap or Safe?” game, animations, two-column laptop layout.
 - `app/` (Python) is the first version, kept for reference: same prompts, no audio and no Gemini voice.
-- Models: `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`, `gemini-3.5-flash`, `gemini-4-hydrogen`. Voice: `gemini-3.8-flash-lite-tts`.
-- Tests: 21 Node and 71 Python tests pass.
+- Models: `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite`, `gemini-3.5-flash`, `gemini-4-helium`. Scoring starts with `gemini-4-helium`
+  (measured 29 Dec: score 2–5 s, picture check 5 s, sometimes 503; `gemini-4-hydrogen` still times out). Voice: `gemini-3.8-flash-lite-tts`,
+  then `gemini-3.8-flash-tts`, `gemini-3.1-flash-tts-preview`. The SDK's own retries are off: they waste about 7 s on a 429.
+- Tests: 27 Node and 71 Python tests pass.
 - Not tested: the 24-case accuracy check, a real phone, spoken replies, Hindi and Telugu wording by a native reader.
 
 **The notes below are the history up to 27 Dec. Where they differ, the lines above are current.**

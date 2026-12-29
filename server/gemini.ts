@@ -15,6 +15,7 @@ export interface Verdict {
 export interface Scorecard {
   score: number; outcome: "safe" | "tricked" | "unfinished"; summary: string;
   tricks: { trick: string; spotted: boolean; explanation: string }[]; tips: string[];
+  model?: string;
 }
 
 /** Gemini returned an empty, blocked or invalid response. */
@@ -253,7 +254,7 @@ export type AudioClient = {
 };
 
 export interface GeminiOptions {
-  apiKey: string; models: string[]; thinking: string; scoreThinking: string;
+  apiKey: string; models: string[]; scoreModel?: string; thinking: string; scoreThinking: string;
   ttsModel?: string; ttsFallbackModels?: string[]; retryDelayMs?: number;
   client?: Pick<GoogleGenAI, "models">;
   audioClient?: AudioClient;
@@ -264,6 +265,7 @@ export class GeminiService {
   private client: Pick<GoogleGenAI, "models">;
   private audioClient?: AudioClient;
   private models: string[];
+  private scoreModel: string;
   private ttsModel: string;
   private ttsModels: string[];
   private skipUntil = new Map<string, number>();
@@ -274,6 +276,7 @@ export class GeminiService {
 
   constructor(private options: GeminiOptions) {
     this.models = [...new Set(options.models)];
+    this.scoreModel = (options.scoreModel ?? "").trim();
     this.ttsModel = options.ttsModel || DEFAULT_TTS_MODEL;
     this.ttsModels = [...new Set([this.ttsModel, ...(options.ttsFallbackModels ?? [])].filter(Boolean))];
     this.client = options.client ??
@@ -292,9 +295,10 @@ export class GeminiService {
     return this.audioClient;
   }
 
-  private modelsToTry(): string[] {
-    const ready = this.models.filter((m) => (this.skipUntil.get(m) ?? 0) <= Date.now());
-    return ready.length ? ready : this.models;
+  private modelsToTry(preferredFirst?: string): string[] {
+    const ordered = preferredFirst ? [...new Set([preferredFirst, ...this.models])] : this.models;
+    const ready = ordered.filter((m) => (this.skipUntil.get(m) ?? 0) <= Date.now());
+    return ready.length ? ready : ordered;
   }
 
   private thinkingConfig(model: string, level: string): Pick<GenerateContentConfig, "thinkingConfig"> {
@@ -303,15 +307,17 @@ export class GeminiService {
     return { thinkingConfig: { thinkingLevel: value.toUpperCase() as never } };
   }
 
-  /** Runs `call` on each model until one answers. A quick failure gets one retry; a slow failure,
-   *  400, or timeout moves straight to the next model. `canSwitch` stops a change mid-reply. */
+  /** Runs `call` on each model until one answers. Always disables SDK auto-retries so our
+   *  backup list runs quickly. When `singleAttemptPerModel` is true (scoring), every error
+   *  moves straight to the next model and no model is tried twice in one request. */
   private async withModels<T>(
-    call: (model: string, httpOptions: { timeout: number }, abortSignal: AbortSignal) => Promise<T>,
+    call: (model: string, httpOptions: { timeout: number; retryOptions: { attempts: number } }, abortSignal: AbortSignal) => Promise<T>,
     canSwitch = () => true,
     firstTimeoutMs = FIRST_TIMEOUT_MS,
-  ): Promise<T> {
+    opts: { preferredFirst?: string; singleAttemptPerModel?: boolean; switchOnBadResponse?: boolean } = {},
+  ): Promise<{ value: T; model: string }> {
     const deadline = Date.now() + TOTAL_TIMEOUT_MS;
-    const models = [...this.modelsToTry()];
+    const models = [...this.modelsToTry(opts.preferredFirst)];
     let last: unknown;
     for (const [index, model] of models.entries()) {
       let retried = false;
@@ -324,7 +330,8 @@ export class GeminiService {
         const ac = new AbortController();
         const abortTimer = setTimeout(() => ac.abort(new Error("Request timed out.")), localTimeout);
         try {
-          return await call(model, { timeout: apiTimeout }, ac.signal);
+          const value = await call(model, { timeout: apiTimeout, retryOptions: { attempts: 1 } }, ac.signal);
+          return { value, model };
         } catch (err) {
           const elapsed = Date.now() - started;
           const errStatus = status(err);
@@ -334,23 +341,24 @@ export class GeminiService {
             this.noThinking.add(model); // try this model again without the thinking setting
             continue;
           }
-          if (isRetryable(err) && !retried && elapsed < FAST_FAILURE_MS) {
+          if (!opts.singleAttemptPerModel && isRetryable(err) && !retried && elapsed < FAST_FAILURE_MS) {
             retried = true;
             await sleep(this.options.retryDelayMs ?? 800);
             continue;
           }
           const isBadRequest = errStatus === 400;
-          if (!timedOut && !isUnavailable(err) && !isRetryable(err) && !isBadRequest) throw err;
+          const isBadResponse = opts.switchOnBadResponse && err instanceof GeminiResponseError;
+          if (!timedOut && !isUnavailable(err) && !isRetryable(err) && !isBadRequest && !isBadResponse) throw err;
           this.skipUntil.set(model, Date.now() + cooldownMs(err));
           const rawMsg = String((err as Error)?.message ?? err);
           const safeMsg = (this.options.apiKey ? rawMsg.split(this.options.apiKey).join("[redacted]") : rawMsg)
             .replace(/\s+/g, " ")
             .trim()
             .slice(0, 200);
-          console.warn(`model ${model} unavailable (${timedOut ? "timeout" : errStatus}, ${elapsed} ms): ${redactNumbers(safeMsg)}`);
+          console.warn(`model ${model} unavailable (${timedOut ? "timeout" : isBadResponse ? "bad_json" : errStatus}, ${elapsed} ms): ${redactNumbers(safeMsg)}`);
           last = err;
-          // The main model was only overloaded: give it one more chance after the backups.
-          if (index === 0 && models.length > 1 && isOverloaded(err)) models.push(model);
+          // The main model was only overloaded: give it one more chance after the backups (unless single-attempt mode).
+          if (!opts.singleAttemptPerModel && index === 0 && models.length > 1 && isOverloaded(err)) models.push(model);
           break;
         } finally {
           clearTimeout(abortTimer);
@@ -364,7 +372,7 @@ export class GeminiService {
     system: string, schema: Schema, maxOutputTokens: number, thinking: string, contents: Content[],
     firstTimeoutMs = FIRST_TIMEOUT_MS,
   ) {
-    const response = await this.withModels((model, httpOptions, abortSignal) =>
+    const { value: response } = await this.withModels((model, httpOptions, abortSignal) =>
       this.client.models.generateContent({
         model,
         contents,
@@ -427,10 +435,33 @@ export class GeminiService {
 
   async score(scenario: Scenario, history: Turn[], language: string): Promise<Scorecard> {
     const transcript = history.map((t) => `${t.role === "model" ? "Scammer" : "User"}: ${t.text}`).join("\n");
-    return toScorecard(await this.json(
-      scorePrompt(scenario, language), SCORECARD_SCHEMA, SCORE_MAX_TOKENS, this.options.scoreThinking,
-      [{ role: "user", parts: [{ text: `Practice chat:\n${transcript}` }] }],
-      SCORE_FIRST_TIMEOUT_MS));
+    const contents: Content[] = [{ role: "user", parts: [{ text: `Practice chat:\n${transcript}` }] }];
+    const { value: card, model } = await this.withModels(
+      async (m, httpOptions, abortSignal) => {
+        const response = await this.client.models.generateContent({
+          model: m,
+          contents,
+          config: {
+            httpOptions,
+            abortSignal,
+            systemInstruction: scorePrompt(scenario, language),
+            responseMimeType: "application/json",
+            responseSchema: SCORECARD_SCHEMA,
+            maxOutputTokens: SCORE_MAX_TOKENS,
+            ...this.thinkingConfig(m, this.options.scoreThinking),
+          },
+        });
+        return toScorecard(parseJson(response.text));
+      },
+      () => true,
+      SCORE_FIRST_TIMEOUT_MS,
+      {
+        preferredFirst: this.scoreModel || undefined,
+        singleAttemptPerModel: true,
+        switchOnBadResponse: true,
+      },
+    );
+    return { ...card, model };
   }
 
   private async speakWithModel(

@@ -24,7 +24,8 @@ Everything works in **English, हिन्दी and తెలుగు**: the 
 **Working on this with an AI agent?** Start with [AGENTS.md](AGENTS.md) and the step-by-step [docs/ANTIGRAVITY_PLAN.md](docs/ANTIGRAVITY_PLAN.md).
 
 Built for Gemini 4 Sprints, Hyderabad (Finance track) with the Gemini API, Google AI Studio and Cloud Run.
-The live app uses `gemini-3.5-flash-lite` first, with `gemini-3.1-flash-lite`, `gemini-3.5-flash` and `gemini-4-hydrogen` as backups.
+**Gemini 4** (`gemini-4-helium`) scores the practice chats. `gemini-3.5-flash-lite` does the checks and plays the scammer, because it answers fastest,
+with `gemini-3.1-flash-lite`, `gemini-3.5-flash` and `gemini-4-helium` as backups. If Gemini 4 is busy, a backup gives the score.
 
 **Timeline and tools**
 
@@ -33,8 +34,8 @@ The live app uses `gemini-3.5-flash-lite` first, with `gemini-3.1-flash-lite`, `
   family warning picture and practice progress.
 - 29 December, built in **Google AI Studio** by its Gemini agent: the shield logo, voice-note and call checking,
   the Gemini voice for practice calls, the “Trap or Safe?” game, the six scammer characters (they peek at the laptop screen and get caught),
-  the scanner, the full-screen call, the “I paid” steps, the animations and the laptop layout.
-- Earlier versions were written with the help of AI coding assistants (Claude and Google Antigravity).
+  the scanner, Gemini 4 for scoring, the full-screen call, the “I paid” steps, the animations and the laptop layout.
+- AI tools used: Google AI Studio's Gemini agent, Google Antigravity, and Claude for earlier code, testing, documents and the demo video.
 
 ## Screenshots
 
@@ -145,7 +146,8 @@ The Safe Browsing API is for non-commercial use; a commercial version should use
 |---|---|---|
 | `GEMINI_API_KEY` | — | API key (from Secret Manager on Cloud Run) |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Any model your key can call |
-| `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite,gemini-3.5-flash,gemini-4-hydrogen` | Backup models tried in order when the main model hits its quota (429) or isn't available (404); a failed model is skipped for 1 min (per-minute quota), 1 h (daily quota) or 6 h (missing). Empty = no backups |
+| `GEMINI_SCORE_MODEL` | `gemini-4-helium` | Tried first for scoring only, then the normal order. Empty = normal order |
+| `GEMINI_FALLBACK_MODELS` | `gemini-3.1-flash-lite,gemini-3.5-flash,gemini-4-helium` | Backup models tried in order when the main model hits its quota (429) or isn't available (404); a failed model is skipped for 1 min (per-minute quota), 1 h (daily quota) or 6 h (missing). Empty = no backups |
 | `GEMINI_THINKING` | `low` | Thinking level for Check and the scammer chat (`minimal`/`low`/`medium`/`high`/`off`); lower is faster |
 | `GEMINI_THINKING_SCORE` | `low` | Thinking level for scoring |
 | `GEMINI_TTS_MODEL` | `gemini-3.8-flash-lite-tts` | Voice for practice calls |

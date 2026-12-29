@@ -19,7 +19,7 @@ class HttpError extends Error {
 }
 
 export interface Settings {
-  apiKey: string; safeBrowsingKey: string; models: string[];
+  apiKey: string; safeBrowsingKey: string; models: string[]; scoreModel: string;
   ttsModel: string; ttsFallbackModels: string[];
   thinking: string; scoreThinking: string;
   rateLimit: number; rateWindowMs: number;
@@ -28,12 +28,14 @@ export interface Settings {
 export function settingsFromEnv(env = process.env): Settings {
   const number = (value: string | undefined, fallback: number) =>
     value && Number.isFinite(Number(value)) ? Number(value) : fallback;
-  const backups = (env.GEMINI_FALLBACK_MODELS ?? "gemini-3.1-flash-lite,gemini-3.5-flash,gemini-4-hydrogen").split(",").map((m) => m.trim()).filter(Boolean);
+  const backups = (env.GEMINI_FALLBACK_MODELS ?? "gemini-3.1-flash-lite,gemini-3.5-flash,gemini-4-helium").split(",").map((m) => m.trim()).filter(Boolean);
+  const scoreModel = env.GEMINI_SCORE_MODEL === undefined ? "gemini-4-helium" : env.GEMINI_SCORE_MODEL.trim();
   const ttsBackups = (env.GEMINI_TTS_FALLBACK_MODELS ?? DEFAULT_TTS_FALLBACK_MODELS.join(",")).split(",").map((m) => m.trim()).filter(Boolean);
   return {
     apiKey: env.GEMINI_API_KEY ?? "",
     safeBrowsingKey: env.SAFE_BROWSING_API_KEY ?? "",
     models: [env.GEMINI_MODEL || "gemini-3.5-flash-lite", ...backups],
+    scoreModel,
     ttsModel: env.GEMINI_TTS_MODEL || "gemini-3.8-flash-lite-tts",
     ttsFallbackModels: ttsBackups,
     thinking: env.GEMINI_THINKING ?? "low",
@@ -151,13 +153,16 @@ export function createApp(settings: Settings, injected?: GeminiService) {
       status: "ok",
       model: settings.models[0],
       fallback_models: settings.models.slice(1),
+      score_model: settings.scoreModel,
       tts_model: settings.ttsModel,
       tts_fallback_models: settings.ttsFallbackModels,
       api_key_configured: Boolean(settings.apiKey),
       safe_browsing_configured: Boolean(settings.safeBrowsingKey),
     });
   });
-  app.get("/api/config", (_req, res) => { res.json({ app_name: "Nazar", model: settings.models[0] }); });
+  app.get("/api/config", (_req, res) => {
+    res.json({ app_name: "Nazar", model: settings.models[0], score_model: settings.scoreModel });
+  });
   app.get("/api/scenarios", (_req, res) => { res.json(SCENARIOS.map(({ id, title, teaser }) => ({ id, title, teaser }))); });
 
   app.post("/api/check", async (req, res) => {

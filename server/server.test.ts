@@ -86,9 +86,14 @@ test("page, health, config and scenarios", () => run(fakeGemini(), async (call) 
   assert.equal((await call("/static/i18n.js")).status, 200);
   const health = await call("/api/health");
   assert.equal(health.json.api_key_configured, true);
+  assert.equal(health.json.score_model, "gemini-4-helium");
+  assert.deepEqual(health.json.fallback_models, ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-4-helium"]);
   assert.equal(health.json.tts_model, "gemini-3.8-flash-lite-tts");
   assert.deepEqual(health.json.tts_fallback_models, ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview"]);
   assert.ok(!health.text.includes("test"));
+  const cfg = await call("/api/config");
+  assert.equal(cfg.json.model, "gemini-3.5-flash-lite");
+  assert.equal(cfg.json.score_model, "gemini-4-helium");
   assert.equal((await call("/api/scenarios")).json.length, 6);
 }));
 
@@ -347,7 +352,8 @@ test("a 400 error moves on to the next model and all models failing returns 502"
     const res = await call("/api/train/score", { scenario_id: "digital_arrest", history: [{ role: "user", text: "No" }] });
     assert.equal(res.status, 200);
     assert.equal(res.json.outcome, "safe");
-  }, { GEMINI_MODEL: "a", GEMINI_FALLBACK_MODELS: "b" });
+    assert.equal(res.json.model, "b");
+  }, { GEMINI_MODEL: "a", GEMINI_FALLBACK_MODELS: "b", GEMINI_SCORE_MODEL: "" });
   assert.deepEqual(fakeOk.calls.map((c) => c.model), ["a", "b"]);
 
   const fakeAllFail = fakeGemini(apiError(400, "model a secret err"), apiError(400, "model b secret err"));
@@ -355,7 +361,7 @@ test("a 400 error moves on to the next model and all models failing returns 502"
     const res = await call("/api/train/score", { scenario_id: "digital_arrest", history: [{ role: "user", text: "No" }] });
     assert.equal(res.status, 502);
     assert.ok(!res.text.includes("secret"));
-  }, { GEMINI_MODEL: "a", GEMINI_FALLBACK_MODELS: "b" });
+  }, { GEMINI_MODEL: "a", GEMINI_FALLBACK_MODELS: "b", GEMINI_SCORE_MODEL: "" });
   assert.deepEqual(fakeAllFail.calls.map((c) => c.model), ["a", "b"]);
 });
 
@@ -603,6 +609,54 @@ test("speak passes maxRetries: 0 / attempts: 1, falls back fast on 429, and rest
   }, { GEMINI_TTS_MODEL: "slow-tts", GEMINI_TTS_FALLBACK_MODELS: "backup-tts" }, timeoutClient);
   assert.deepEqual(timeoutCalls, ["slow-tts", "backup-tts"]);
 });
+
+test("GEMINI_SCORE_MODEL: helium first for score, 503 switches once without retry, cooldown respected, check starts with lite, empty behaves as before, SDK retries off", async () => {
+  // 1) Default score uses gemini-4-helium first and sets response.model, while check still starts with gemini-3.5-flash-lite
+  const fakeDefault = fakeGemini({ ...CARD, outcome: "safe" }, VERDICT);
+  await run(fakeDefault, async (call) => {
+    const s = await call("/api/train/score", { scenario_id: "digital_arrest", history: [{ role: "user", text: "No" }] });
+    assert.equal(s.status, 200);
+    assert.equal(s.json.model, "gemini-4-helium");
+    const c = await call("/api/check", { text: "Suspicious" });
+    assert.equal(c.status, 200);
+  });
+  assert.deepEqual(fakeDefault.calls.map((c) => c.model), ["gemini-4-helium", "gemini-3.5-flash-lite"]);
+  assert.equal(fakeDefault.calls[0].config.httpOptions.timeout, 12_000);
+  assert.equal(fakeDefault.calls[0].config.httpOptions.retryOptions.attempts, 1);
+  assert.equal(fakeDefault.calls[1].config.httpOptions.retryOptions.attempts, 1);
+
+  // 2) On 503, score skips retry and does not re-queue gemini-4-helium; next call respects cooldown
+  const fake503 = fakeGemini(apiError(503, "high demand"), { ...CARD, outcome: "safe" }, { ...CARD, outcome: "safe" });
+  await run(fake503, async (call) => {
+    const s1 = await call("/api/train/score", { scenario_id: "digital_arrest", history: [{ role: "user", text: "No" }] });
+    assert.equal(s1.status, 200);
+    assert.equal(s1.json.model, "gemini-3.5-flash-lite");
+    const s2 = await call("/api/train/score", { scenario_id: "digital_arrest", history: [{ role: "user", text: "No" }] });
+    assert.equal(s2.status, 200);
+    assert.equal(s2.json.model, "gemini-3.5-flash-lite");
+  });
+  assert.deepEqual(fake503.calls.map((c) => c.model), ["gemini-4-helium", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]);
+
+  // 3) Invalid JSON on first score model falls through straight to next model
+  const fakeBadJson = fakeGemini("not valid json {{{", { ...CARD, outcome: "safe" });
+  await run(fakeBadJson, async (call) => {
+    const s = await call("/api/train/score", { scenario_id: "digital_arrest", history: [{ role: "user", text: "No" }] });
+    assert.equal(s.status, 200);
+    assert.equal(s.json.model, "gemini-3.5-flash-lite");
+  });
+  assert.deepEqual(fakeBadJson.calls.map((c) => c.model), ["gemini-4-helium", "gemini-3.5-flash-lite"]);
+
+  // 4) Empty GEMINI_SCORE_MODEL behaves as before (starts with GEMINI_MODEL)
+  const fakeEmpty = fakeGemini({ ...CARD, outcome: "safe" });
+  await run(fakeEmpty, async (call) => {
+    const s = await call("/api/train/score", { scenario_id: "digital_arrest", history: [{ role: "user", text: "No" }] });
+    assert.equal(s.status, 200);
+    assert.equal(s.json.model, "gemini-3.5-flash-lite");
+  }, { GEMINI_SCORE_MODEL: "" });
+  assert.deepEqual(fakeEmpty.calls.map((c) => c.model), ["gemini-3.5-flash-lite"]);
+  assert.equal(settingsFromEnv({ GEMINI_API_KEY: "k", GEMINI_SCORE_MODEL: "" }).scoreModel, "");
+});
+
 
 
 
