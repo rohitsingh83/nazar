@@ -26,7 +26,7 @@
 - [ ] Writeup: problem, who it is for, what it does, how Gemini is used, architecture picture
 - [x] Live link works: https://nazar-scam-check.ai.studio
 - [x] Public source repo: https://github.com/rohitsingh83/nazar
-- [ ] Demo video on YouTube (public or unlisted), opened in incognito
+- [ ] Demo video on YouTube (public), opened in incognito
 - [ ] Cover image added
 - [ ] Pressed **Submit** (a saved draft doesn't count)
 
