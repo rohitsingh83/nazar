@@ -9,9 +9,10 @@
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="/static/manifest.webmanifest" />
   <link rel="preload" href="/static/fonts/baloo-2-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/static/style.css?v=15" />
-  <script src="/static/i18n.js?v=15" defer></script>
-  <script src="/static/app.js?v=15" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=17" />
+  <script src="/static/i18n.js?v=17" defer></script>
+  <script src="/static/crooks.js?v=17" defer></script>
+  <script src="/static/app.js?v=17" defer></script>
 </head>
 <body data-state="idle">
   <div class="shell">
@@ -48,6 +49,7 @@
       </div>
       <div class="hero-main">
         <div class="eye-stage">
+          <div class="hero-rings" aria-hidden="true"><i></i><i></i><i></i></div>
           <svg id="eye" class="eye" viewBox="0 0 200 200" aria-hidden="true">
             <defs>
               <clipPath id="nazar-shield-clip">
@@ -174,9 +176,25 @@
             </div>
             <p id="scan-status" class="scan-status"></p>
           </div>
-          <div class="samples" id="samples">
-            <p data-i18n="try_sample">No message handy? Try one of these:</p>
-            <div id="sample-chips" class="chips"></div>
+          <div class="check-extras" id="check-extras">
+            <div class="samples" id="samples">
+              <p data-i18n="try_sample">No message handy? Try one of these:</p>
+              <div id="sample-chips" class="chips"></div>
+            </div>
+            <aside class="live-example" id="live-example" aria-label="Example">
+              <div class="live-example-head">
+                <h2 data-i18n="example_title">What Nazar sees</h2>
+                <span class="live-example-tag" data-i18n="example_label">Example</span>
+              </div>
+              <div class="ex-phone" id="ex-phone">
+                <div class="ex-bubble" id="ex-bubble">
+                  <span class="ex-sender" id="ex-sender"></span>
+                  <p class="ex-text" id="ex-text"></p>
+                  <span class="ex-scan" id="ex-scan" aria-hidden="true"></span>
+                </div>
+                <ol class="ex-labels" id="ex-labels"></ol>
+              </div>
+            </aside>
           </div>
           <div id="verdict" hidden></div>
         </section>
@@ -184,21 +202,36 @@
         <!-- ================= PRACTISE ================= -->
         <section id="view-train" class="view" role="tabpanel" aria-labelledby="tab-train" hidden>
           <div id="train-pick">
-            <button type="button" id="warmup-banner" class="warmup-banner">
-              <span class="warmup-ico" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><rect x="4" y="4" width="12" height="16" rx="2.5"/><path d="M16 7h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9"/><path d="m8 11 1.5 1.5L12.5 9.5"/></svg>
-              </span>
-              <span class="warmup-copy">
-                <b data-i18n="warmup_title">Trap or Safe?</b>
-                <small data-i18n="warmup_sub">8 quick cards. Spot the trick before it spots you.</small>
-                <em class="warmup-tag" data-i18n="warmup_badge">Written examples, no AI needed</em>
-              </span>
-            </button>
-            <button type="button" id="call-banner" class="call-banner">
-              <span class="call-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a3 3 0 0 1-3 3A16 16 0 0 1 3 6a3 3 0 0 1 3-3z"/></svg></span>
-              <span><b data-i18n="call_banner_title">Answer a scam call</b><small data-i18n="call_banner_sub"></small></span>
-            </button>
-            <div class="progress"><b id="progress-text"></b><div class="bar"><i id="progress-bar"></i></div></div>
+            <div class="practise-banners">
+              <button type="button" id="warmup-banner" class="warmup-banner">
+                <span class="warmup-mini-cards" aria-hidden="true">
+                  <span class="mini-card red"><i></i></span>
+                  <span class="mini-card green"><i></i></span>
+                </span>
+                <span class="warmup-copy">
+                  <b data-i18n="warmup_title">Trap or Safe?</b>
+                  <small data-i18n="warmup_sub">8 quick cards. Spot the trick before it spots you.</small>
+                  <em class="warmup-tag" data-i18n="warmup_badge">Written examples, no AI needed</em>
+                </span>
+              </button>
+              <button type="button" id="call-banner" class="call-banner">
+                <span class="call-banner-avatar" aria-hidden="true">
+                  <span class="call-banner-waves"><i></i><i></i></span>
+                  <span id="call-banner-portrait" class="call-banner-portrait"></span>
+                </span>
+                <span class="call-banner-copy">
+                  <b data-i18n="call_banner_title">Answer a scam call</b>
+                  <small data-i18n="call_banner_sub"></small>
+                </span>
+              </button>
+            </div>
+            <div class="progress">
+              <div id="progress-heads" class="progress-heads" aria-hidden="true"></div>
+              <div class="progress-meta">
+                <b id="progress-text"></b>
+                <div class="bar"><i id="progress-bar"></i></div>
+              </div>
+            </div>
             <div id="scenario-grid" class="grid"></div>
           </div>
 
@@ -237,27 +270,72 @@
           </div>
 
           <div id="train-chat" hidden>
-            <div class="chat-head">
-              <button type="button" id="back" class="text-btn" data-i18n="back">← Back</button>
-              <h2 id="chat-title"></h2>
-              <span id="call-timer" class="call-timer" hidden>0:00</span>
+            <span id="call-heat" class="call-heat" aria-hidden="true"></span>
+            <div class="call-layout">
+              <div class="call-stage-col">
+                <p class="call-tag call-live-tag" data-i18n="call_practice_tag">Practice call. Not real.</p>
+                <div class="chat-head">
+                  <button type="button" id="back" class="text-btn" data-i18n="back">← Back</button>
+                  <span id="chat-portrait" class="chat-portrait" aria-hidden="true"></span>
+                  <div class="chat-head-titles">
+                    <h2 id="chat-title"></h2>
+                    <span id="chat-scam-type" class="chat-scam-type"></span>
+                  </div>
+                  <span id="call-timer" class="call-timer" hidden>0:00</span>
+                </div>
+                <div id="call-ring-stage" class="call-ring-stage" hidden>
+                  <div id="call-ambient-rings" class="call-ambient-rings" aria-hidden="true"><i></i><i></i><i></i></div>
+                  <svg id="call-ring-wave" class="call-ring-wave" viewBox="0 0 260 260" aria-hidden="true"></svg>
+                  <div id="call-portrait" class="call-portrait"></div>
+                </div>
+                <div id="call-caller-meta" class="call-caller-meta" hidden>
+                  <p id="call-caller-name" class="call-caller-name"></p>
+                  <p id="call-scam-type" class="call-scam-type-call"></p>
+                </div>
+                <div id="call-wave" class="call-wave" hidden>
+                  <div class="wave-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                  <span data-i18n="call_speaking">Scammer speaking…</span>
+                </div>
+              </div>
+
+              <div class="call-interact-col">
+                <p id="case-note" class="case-note" data-i18n="case_note" hidden></p>
+                <div id="call-subtitle-box" class="call-subtitle-box" aria-live="polite" hidden>
+                  <p id="call-subtitle" class="call-subtitle"></p>
+                  <div id="call-error-bar" class="call-error-bar" role="alert" hidden></div>
+                  <div class="call-sub-meta">
+                    <span id="call-last-user" class="call-last-user" hidden></span>
+                    <button type="button" id="call-read-all" class="call-read-all" data-i18n="read_all">Read all</button>
+                  </div>
+                </div>
+                <div id="chat" class="chat-well" aria-live="polite"></div>
+                <div id="quick-chips" class="chips quick"></div>
+                <form id="reply-form" class="reply">
+                  <button type="button" id="mic-btn" class="mic" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+                  </button>
+                  <textarea id="reply" rows="1" data-i18n-placeholder="reply_placeholder" data-i18n-label="reply_placeholder"></textarea>
+                  <button type="submit" id="reply-btn" class="primary" data-i18n="send">Send</button>
+                </form>
+                <div class="call-controls-bar" id="call-controls-bar">
+                  <button type="button" id="call-kb-btn" class="call-circle-btn" aria-expanded="false" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h2M10 10h2M14 10h2M18 10h0M7 14h10"/></svg>
+                    <span class="sr-only" data-i18n="type_reply">Type reply</span>
+                  </button>
+                  <button type="button" id="end-btn" class="end-btn" data-i18n="end_btn">End &amp; score me</button>
+                </div>
+                <p class="fine call-warning" data-i18n="warning">Practice only. Never type real OTPs, PINs, card or account numbers, even here.</p>
+              </div>
             </div>
-            <div id="call-wave" class="call-wave" hidden>
-              <div class="wave-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-              <span data-i18n="call_speaking">Scammer speaking…</span>
+            <div id="call-transcript-drawer" class="call-transcript-drawer" role="dialog" aria-modal="false" aria-labelledby="call-transcript-title" hidden>
+              <div class="call-transcript-card">
+                <div class="call-transcript-head">
+                  <h3 id="call-transcript-title" data-i18n="transcript_sheet_title">Call transcript</h3>
+                  <button type="button" id="call-transcript-close" class="text-btn" data-i18n="close_transcript">Close</button>
+                </div>
+                <div id="call-transcript-list" class="call-transcript-list"></div>
+              </div>
             </div>
-            <p id="case-note" class="case-note" data-i18n="case_note" hidden></p>
-            <div id="chat" class="chat-well" aria-live="polite"></div>
-            <div id="quick-chips" class="chips quick"></div>
-            <form id="reply-form" class="reply">
-              <button type="button" id="mic-btn" class="mic" hidden>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-              </button>
-              <textarea id="reply" rows="1" data-i18n-placeholder="reply_placeholder" data-i18n-label="reply_placeholder"></textarea>
-              <button type="submit" id="reply-btn" class="primary" data-i18n="send">Send</button>
-            </form>
-            <button type="button" id="end-btn" class="end-btn" data-i18n="end_btn">End &amp; score me</button>
-            <p class="fine" data-i18n="warning">Practice only. Never type real OTPs, PINs, card or account numbers, even here.</p>
           </div>
 
           <div id="eye-burst" class="eye-burst" aria-hidden="true"></div>
@@ -287,7 +365,7 @@
   <!-- ================= INCOMING PRACTICE CALL ================= -->
   <div id="call-screen" class="call-screen" role="dialog" aria-modal="true" aria-labelledby="call-name" hidden>
     <p class="call-tag" data-i18n="call_practice_tag">Practice call. Not real.</p>
-    <div class="caller"><i></i><i></i><span aria-hidden="true">?</span></div>
+    <div class="caller"><i></i><i></i><span id="ring-portrait" class="ring-portrait" aria-hidden="true"></span></div>
     <h2 id="call-name" data-i18n="call_unknown">Unknown number</h2>
     <p id="call-claim"></p>
     <div class="call-actions">

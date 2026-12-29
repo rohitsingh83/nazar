@@ -32,18 +32,18 @@ The live app uses `gemini-3.5-flash-lite` first, with `gemini-3.1-flash-lite`, `
 - 28 December: new design, marked tricks, practice from the checked scam, practice calls, the “I paid” page, the
   family warning picture and practice progress.
 - 29 December, built in **Google AI Studio** by its Gemini agent: the shield logo, voice-note and call checking,
-  the Gemini voice for practice calls, the “Trap or Safe?” game, the animations and the laptop layout.
+  the Gemini voice for practice calls, the “Trap or Safe?” game, the six scammer characters, the full-screen call, the animations and the laptop layout.
 - Earlier versions were written with the help of AI coding assistants (Claude and Google Antigravity).
 
 ## Screenshots
 
-> Real screens from the live app, with real Gemini replies (28 Dec 2026).
+> The app's own screens on 29 Dec 2026, showing Gemini replies recorded on 28 December. The scammer's lines are shortened.
 
-| See the trap | The practice call rings | The AI scammer pushes back |
-|---|---|---|
-| <img src="docs/screenshots/live-verdict.jpg" width="200"> | <img src="docs/screenshots/live-ring.jpg" width="200"> | <img src="docs/screenshots/live-chat.jpg" width="200"> |
-| **Your score** | **I paid: what to do now** | **Telugu** |
-| <img src="docs/screenshots/live-scorecard.jpg" width="200"> | <img src="docs/screenshots/live-help.jpg" width="200"> | <img src="docs/screenshots/live-telugu.jpg" width="200"> |
+| | |
+|---|---|
+| <img src="docs/screenshots/home.jpg" alt="Home screen with an example" width="420"><br>**Home**, with a drawn example that catches the tricks | <img src="docs/screenshots/scam-found.jpg" alt="Tricks marked on a screenshot" width="420"><br>**Check**: tricks marked on the message |
+| <img src="docs/screenshots/scammers.jpg" alt="Six cartoon scammers" width="420"><br>**Practise**: six scammers to beat | <img src="docs/screenshots/scam-call.jpg" alt="Full-screen practice call" width="420"><br>**The call**: Gemini speaks, you answer |
+| <img src="docs/screenshots/score.jpg" alt="Scorecard" width="420"><br>**Score**: every trick, spotted or missed | |
 
 ## Features
 
