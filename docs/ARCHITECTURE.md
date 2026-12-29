@@ -29,7 +29,7 @@ flowchart LR
 | **Link check** | links typed by the user + links Gemini read from the image | Google Safe Browsing (not AI) | each link `dangerous` or `not_listed`; a dangerous link makes the verdict `scam` |
 | **Train** | scenario, chat history, reply, language, optionally the scam just checked (`case`) and `call` mode | Gemini system-prompted role-play, streaming | the scammer's next message, ending with `[Scam ended]` when the chat is over |
 | **Score** | scenario, full chat, language | Gemini structured output (`response_schema` = `Scorecard`) | score, outcome, each trick spotted or missed, tips |
-| **Voice** | the scammer's line, language | Gemini text-to-speech | WAV audio for practice calls. One try, 6 seconds, first two sentences; after a quota error it rests for 10 minutes. The browser voice is the backup |
+| **Voice** | the scammer's line, language | Gemini text-to-speech | WAV audio for practice calls. A greeting clip, recorded once with the same voice, covers the wait for the first line. One try per line (10 seconds for the first, 6 for the others), first two sentences; after a quota error it rests for 10 minutes. The browser voice is the backup |
 
 ## Components
 

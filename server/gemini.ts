@@ -30,7 +30,8 @@ const FIRST_TIMEOUT_MS = 15_000; // while another model is still left to try
 const SCORE_FIRST_TIMEOUT_MS = 12_000; // first attempts at scoring
 const LAST_TIMEOUT_MS = 40_000; // for the last model
 const TOTAL_TIMEOUT_MS = 75_000; // for the whole request
-const SPEAK_TIMEOUT_MS = 6_000; // local limit for practice call voice so browser fallback starts sooner
+const SPEAK_TIMEOUT_MS = 6_000; // local limit for later call lines so browser fallback starts sooner
+const SPEAK_FIRST_TIMEOUT_MS = 10_000; // local limit for the first line while the greeting clip plays
 const SPEAK_API_TIMEOUT_MS = 12_000; // deadline sent to Gemini (>= 10 s)
 const SPEAK_MAX_CHARS = 220; // speak at most the first two sentences / 220 chars
 const SPEAK_COOLDOWN_MS = 10 * 60_000; // stop calling TTS for 10 min after a 429
@@ -348,14 +349,15 @@ export class GeminiService {
       SCORE_FIRST_TIMEOUT_MS));
   }
 
-  /** Generates a single WAV clip for practice calls only. One attempt, 6 s local limit (>=10 s API deadline), 10 min cooldown after 429. */
-  async speak(text: string, language: string): Promise<Buffer> {
+  /** Generates a single WAV clip for practice calls only. One attempt, 10 s first line / 6 s later lines (>=10 s API deadline), 10 min cooldown after 429. */
+  async speak(text: string, language: string, firstLine = false): Promise<Buffer> {
     if (Date.now() < this.speakSkipUntil) throw new SpeakCooldownError("Voice is cooling down.");
     const speechText = shortenForSpeech(text, SPEAK_MAX_CHARS);
     if (!speechText) throw new GeminiResponseError("AI returned no voice audio.");
     const speechLang = language === "Hindi" ? "hi-IN" : language === "Telugu" ? "te-IN" : "en-US";
+    const localTimeout = firstLine ? SPEAK_FIRST_TIMEOUT_MS : SPEAK_TIMEOUT_MS;
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), SPEAK_TIMEOUT_MS);
+    const timer = setTimeout(() => ac.abort(), localTimeout);
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
     try {
       const request = this.getAudioClient().interactions.create(
@@ -379,7 +381,7 @@ export class GeminiService {
       const interaction = await Promise.race([
         request,
         new Promise<never>((_, reject) => {
-          timeoutHandle = setTimeout(() => reject(new Error("Speak timed out.")), SPEAK_TIMEOUT_MS);
+          timeoutHandle = setTimeout(() => reject(new Error("Speak timed out.")), localTimeout);
         }),
       ]);
       const data = interaction?.output_audio?.data;

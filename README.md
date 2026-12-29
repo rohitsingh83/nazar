@@ -11,9 +11,9 @@ Nazar helps at both moments that matter:
 - **Check:** upload a screenshot or a **voice note**, record a call, or paste a message, link or UPI ID. The Nazar eye turns red, amber or
   green, and Gemini **marks the tricks on your own message, screenshot or call transcript**.
 - **Practise the scam you just received:** the AI scammer plays a copy of the message you checked, in a
-  chat or as a **practice phone call with a real Gemini voice**. Then you get a scorecard of tricks spotted and missed.
+  chat or as a **practice phone call with a Gemini voice**. Then you get a scorecard of tricks spotted and missed.
 - **Trap or Safe?** An 8-card swipe game to warm up. Written examples, so it works even without AI.
-- **I paid:** if money is already gone, five clear steps, a 1930 call button and notes to copy for the report.
+- **I paid:** if money is already gone, five clear steps to tick off, a 1930 call button and notes to copy for the report.
 
 **What makes it different:** many tools stop at “this is a scam”. Nazar turns that exact scam into a rehearsal.
 
@@ -32,18 +32,20 @@ The live app uses `gemini-3.5-flash-lite` first, with `gemini-3.1-flash-lite`, `
 - 28 December: new design, marked tricks, practice from the checked scam, practice calls, the “I paid” page, the
   family warning picture and practice progress.
 - 29 December, built in **Google AI Studio** by its Gemini agent: the shield logo, voice-note and call checking,
-  the Gemini voice for practice calls, the “Trap or Safe?” game, the six scammer characters, the full-screen call, the animations and the laptop layout.
+  the Gemini voice for practice calls, the “Trap or Safe?” game, the six scammer characters (they peek at the laptop screen and get caught),
+  the scanner, the full-screen call, the “I paid” steps, the animations and the laptop layout.
 - Earlier versions were written with the help of AI coding assistants (Claude and Google Antigravity).
 
 ## Screenshots
 
-> The app's own screens on 29 Dec 2026, showing Gemini replies recorded on 28 December. The scammer's lines are shortened.
+> The app's own screens on 29 Dec 2026 (version 22), showing Gemini replies recorded on 28 and 29 December. The scammer's lines are shortened.
 
 | | |
 |---|---|
 | <img src="docs/screenshots/home.jpg" alt="Home screen with an example" width="420"><br>**Home**, with a drawn example that catches the tricks | <img src="docs/screenshots/scam-found.jpg" alt="Tricks marked on a screenshot" width="420"><br>**Check**: tricks marked on the message |
 | <img src="docs/screenshots/scammers.jpg" alt="Six cartoon scammers" width="420"><br>**Practise**: six scammers to beat | <img src="docs/screenshots/scam-call.jpg" alt="Full-screen practice call" width="420"><br>**The call**: Gemini speaks, you answer |
-| <img src="docs/screenshots/score.jpg" alt="Scorecard" width="420"><br>**Score**: every trick, spotted or missed | |
+| <img src="docs/screenshots/score.jpg" alt="Scorecard" width="420"><br>**Score**: every trick, spotted or missed | <img src="docs/screenshots/i-paid.jpg" alt="Five steps after losing money" width="420"><br>**I paid**: five steps and notes for the report |
+| <img src="docs/screenshots/scanner.jpg" alt="The scanner with its list of tricks to look for" width="420"><br>**The scanner**, while Gemini reads the message | |
 
 ## Features
 
@@ -53,7 +55,7 @@ The live app uses `gemini-3.5-flash-lite` first, with `gemini-3.1-flash-lite`, `
 | 🎯 **See the trap** | Gemini returns the exact words (and their position in a screenshot), so tricks are marked on the user’s own message |
 | 🧾 **Structured verdict** | Gemini returns typed JSON: risk, scam type, red flags, next steps, matching scenario, links |
 | 🔗 **Link check** | Links typed in *or read from the screenshot* are checked with Google Safe Browsing; a known-dangerous link makes the verdict a scam (optional: needs its own key, off in the live app) |
-| 📞 **Practice call** | A fake incoming call; the scammer speaks and you answer by tapping, typing or voice (where the browser supports it) |
+| 📞 **Practice call** | A fake incoming call. A greeting recorded once with Gemini's voice plays as soon as you answer, while Gemini prepares the first live line; the scammer speaks and you answer by tapping, typing or voice (where the browser supports it) |
 | 🎭 **AI scammer practice** | Six scenarios, or a copy of the scam you just checked, streamed live; the scammer ends the chat when you resist or give in |
 | 🏅 **Scorecard** | Score out of 100, each trick marked spotted or missed, tips for next time |
 | 🌐 **3 languages** | Full UI translation plus Gemini output in English, Hindi or Telugu; choice is remembered |

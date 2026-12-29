@@ -401,4 +401,43 @@ test("/api/speak: valid, empty, too long, numbers hidden, shortened, >=10s API d
     assert.equal((await call("/api/speak", { text: "Second", language: "English" })).status, 503);
   }, {}, fakeAudio(apiError(429, "quota")));
   assert.equal(speakCalls.length - countBefore, 1);
+
+  // first_line: true keeps API deadline >= 10s and aborts locally at 10s (vs 6s default)
+  const fakeOkFirst = fakeAudio({ output_audio: { data: wav.toString("base64"), mime_type: "audio/wav" } });
+  await run(fakeGemini(), async (call) => {
+    const res = await call("/api/speak", { text: "Hello, listen.", language: "English", first_line: true });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.buffer, wav);
+  }, {}, fakeOkFirst);
+  assert.ok(speakCalls.at(-1)!.opts.timeout >= 10_000);
 });
+
+test("speak first_line uses 10s local abort vs 6s for later lines", async () => {
+  const seenSignals: { ms: number; apiTimeout: number }[] = [];
+  const slowAudio = {
+    interactions: {
+      create: async (_req: any, opts: any) => {
+        const started = Date.now();
+        await new Promise((_resolve, reject) => {
+          opts.signal?.addEventListener("abort", () => {
+            seenSignals.push({ ms: Date.now() - started, apiTimeout: opts.timeout });
+            reject(new Error("aborted"));
+          });
+        });
+      },
+    },
+  };
+  const service = new GeminiService({
+    apiKey: "k", models: ["a"], thinking: "low", scoreThinking: "low", ttsModel: "tts",
+    client: { models: {} } as any,
+    audioClient: slowAudio,
+  });
+  await assert.rejects(() => service.speak("Later line", "English", false));
+  await assert.rejects(() => service.speak("First line", "English", true));
+  assert.equal(seenSignals.length, 2);
+  assert.ok(seenSignals[0].ms >= 5_500 && seenSignals[0].ms < 7_500, `expected ~6s abort, got ${seenSignals[0].ms}ms`);
+  assert.ok(seenSignals[1].ms >= 9_500 && seenSignals[1].ms < 11_500, `expected ~10s abort, got ${seenSignals[1].ms}ms`);
+  assert.ok(seenSignals[0].apiTimeout >= 10_000);
+  assert.ok(seenSignals[1].apiTimeout >= 10_000);
+});
+

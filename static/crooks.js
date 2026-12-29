@@ -76,21 +76,49 @@
     return el;
   }
 
-  function addShouldersAndHead(root, c, sil) {
+  function addShouldersAndHead(root, c, sil, full = false, cutout = false) {
     const f = (hex) => (sil ? sil : hex);
-    const clipId = `cr-clip-${c.id}-${Math.random().toString(36).slice(2, 7)}`;
+    const uid = Math.random().toString(36).slice(2, 7);
+    const clipId = `cr-clip-${c.id}-${uid}`;
     const defs = node("defs");
     const cp = node("clipPath", { id: clipId });
-    cp.append(node("rect", { x: 0, y: 0, width: 120, height: 120, rx: 0 }));
+    const bx = cutout ? 12 : full ? -8 : 0;
+    const by = cutout ? 2 : full ? -6 : 0;
+    const bw = cutout ? 96 : full ? 136 : 120;
+    const bh = cutout ? 92 : full ? 132 : 120;
+    cp.append(node("rect", { x: bx, y: by, width: bw, height: bh, rx: 0 }));
     defs.append(cp);
+
+    let filterId = null;
+    if (cutout && !sil) {
+      filterId = `cr-sticker-${c.id}-${uid}`;
+      const flt = node("filter", {
+        id: filterId,
+        filterUnits: "userSpaceOnUse",
+        x: "6",
+        y: "0",
+        width: "108",
+        height: "104",
+      });
+      flt.append(node("feMorphology", { in: "SourceAlpha", operator: "dilate", radius: "2.4", result: "dilated" }));
+      flt.append(node("feFlood", { "flood-color": "#FFFFFF", "flood-opacity": "0.96", result: "flood" }));
+      flt.append(node("feComposite", { in: "flood", in2: "dilated", operator: "in", result: "outline" }));
+      const merge = node("feMerge");
+      merge.append(node("feMergeNode", { in: "outline" }));
+      merge.append(node("feMergeNode", { in: "SourceGraphic" }));
+      flt.append(merge);
+      defs.append(flt);
+    }
     root.append(defs);
 
-    const g = node("g", { "clip-path": `url(#${clipId})` });
-    root.append(g);
+    const outer = node("g", { "clip-path": `url(#${clipId})` });
+    root.append(outer);
+    const g = filterId ? node("g", { filter: `url(#${filterId})` }) : outer;
+    if (filterId) outer.append(g);
 
-    // Flat background disc/square
-    if (!sil) {
-      g.append(node("rect", { x: 0, y: 0, width: 120, height: 120, fill: c.bg }));
+    // Flat background disc/square (omitted in cutout and silhouette modes)
+    if (!sil && !cutout) {
+      g.append(node("rect", { x: bx, y: by, width: bw, height: bh, fill: c.bg }));
       // Quiet tonal arc behind bust for figure-ground separation
       g.append(node("circle", { cx: 60, cy: 112, r: 62, fill: "#FFFFFF", opacity: "0.09" }));
     }
@@ -155,7 +183,7 @@
     return g;
   }
 
-  function decorate(g, c, sil) {
+  function decorate(g, c, sil, cutout = false) {
     const f = (hex) => (sil ? sil : hex);
 
     if (c.id === "digital_arrest") {
@@ -206,13 +234,15 @@
         g.append(node("path", { d: "M41 88Q60 112 79 88", fill: "none", stroke: c.accent, "stroke-width": "7", "stroke-linecap": "round" }));
         g.append(node("circle", { cx: 60, cy: 103, r: 5.5, fill: c.accent }));
       }
-      // Crisp banknote fanned near shoulder
-      const note = node("g", { transform: "rotate(-16 94 100)" });
-      note.append(node("rect", { x: 78, y: 88, width: 32, height: 18, rx: 3, fill: f(c.prop) }));
-      if (!sil) {
-        note.append(node("circle", { cx: 94, cy: 97, r: 5, fill: "#DDF5E7" }));
+      // Crisp banknote fanned near shoulder (omitted in cutout bust mode)
+      if (!cutout) {
+        const note = node("g", { transform: "rotate(-16 94 100)" });
+        note.append(node("rect", { x: 78, y: 88, width: 32, height: 18, rx: 3, fill: f(c.prop) }));
+        if (!sil) {
+          note.append(node("circle", { cx: 94, cy: 97, r: 5, fill: "#DDF5E7" }));
+        }
+        g.append(note);
       }
-      g.append(note);
     } else if (c.id === "courier_parcel") {
       // Delivery cap with forward bill
       g.append(node("path", { d: "M34 40C34 19 86 19 86 40Z", fill: f(c.shirt) }));
@@ -220,11 +250,13 @@
       if (!sil) {
         g.append(node("circle", { cx: 60, cy: 29, r: 4.5, fill: c.prop }));
       }
-      // Taped cardboard parcel box
-      g.append(node("rect", { x: 66, y: 82, width: 42, height: 34, rx: 4, fill: f(c.accent) }));
-      if (!sil) {
-        g.append(node("rect", { x: 83, y: 82, width: 8, height: 34, fill: c.prop }));
-        g.append(node("rect", { x: 66, y: 95, width: 42, height: 5, fill: c.prop, opacity: "0.55" }));
+      // Taped cardboard parcel box (omitted in cutout bust mode)
+      if (!cutout) {
+        g.append(node("rect", { x: 66, y: 82, width: 42, height: 34, rx: 4, fill: f(c.accent) }));
+        if (!sil) {
+          g.append(node("rect", { x: 83, y: 82, width: 8, height: 34, fill: c.prop }));
+          g.append(node("rect", { x: 66, y: 95, width: 42, height: 5, fill: c.prop, opacity: "0.55" }));
+        }
       }
     } else if (c.id === "upi_refund") {
       // Pulled-up hoodie framing the face
@@ -234,23 +266,25 @@
         g.append(node("rect", { x: 46, y: 88, width: 3.5, height: 22, rx: 1.7, fill: "#7C8AA8" }));
         g.append(node("rect", { x: 70.5, y: 88, width: 3.5, height: 22, rx: 1.7, fill: "#7C8AA8" }));
       }
-      // Phone held up showing a QR-like square grid
-      const phone = node("g", { transform: "rotate(10 92 98)" });
-      phone.append(node("rect", { x: 76, y: 76, width: 28, height: 42, rx: 5, fill: f(c.accent) }));
-      if (!sil) {
-        phone.append(node("rect", { x: 80, y: 82, width: 20, height: 28, rx: 2, fill: c.prop }));
-        // Flat 3x3 QR-like pattern
-        const q = [
-          [82, 84], [88, 84], [94, 84],
-          [82, 90], [94, 90],
-          [82, 96], [88, 96], [94, 96],
-          [88, 102], [94, 102],
-        ];
-        for (const [qx, qy] of q) {
-          phone.append(node("rect", { x: qx, y: qy, width: 4, height: 4, fill: "#0A1238" }));
+      // Phone held up showing a QR-like square grid (omitted in cutout bust mode)
+      if (!cutout) {
+        const phone = node("g", { transform: "rotate(10 92 98)" });
+        phone.append(node("rect", { x: 76, y: 76, width: 28, height: 42, rx: 5, fill: f(c.accent) }));
+        if (!sil) {
+          phone.append(node("rect", { x: 80, y: 82, width: 20, height: 28, rx: 2, fill: c.prop }));
+          // Flat 3x3 QR-like pattern
+          const q = [
+            [82, 84], [88, 84], [94, 84],
+            [82, 90], [94, 90],
+            [82, 96], [88, 96], [94, 96],
+            [88, 102], [94, 102],
+          ];
+          for (const [qx, qy] of q) {
+            phone.append(node("rect", { x: qx, y: qy, width: 4, height: 4, fill: "#0A1238" }));
+          }
         }
+        g.append(phone);
       }
-      g.append(phone);
     } else if (c.id === "investment_tip") {
       // Swept-back slick hair
       g.append(node("path", { d: "M33 45C31 21 50 13 70 16C86 19 91 31 87 45C80 31 54 27 33 45Z", fill: f(c.hair) }));
@@ -261,11 +295,13 @@
         g.append(node("path", { d: "M58 92L60 120L62 92Z", fill: "#C8102E" }));
         g.append(node("path", { d: "M28 106L34 100L40 106Z", fill: c.accent }));
       }
-      // Rising arrow graphic beside shoulder
-      const arrow = node("g");
-      arrow.append(node("path", { d: "M76 108L88 94L95 100L106 84", fill: "none", stroke: f(c.prop), "stroke-width": "5", "stroke-linecap": "round", "stroke-linejoin": "round" }));
-      arrow.append(node("path", { d: "M96 84H108V96Z", fill: f(c.prop) }));
-      g.append(arrow);
+      // Rising arrow graphic beside shoulder (omitted in cutout bust mode)
+      if (!cutout) {
+        const arrow = node("g");
+        arrow.append(node("path", { d: "M76 108L88 94L95 100L106 84", fill: "none", stroke: f(c.prop), "stroke-width": "5", "stroke-linecap": "round", "stroke-linejoin": "round" }));
+        arrow.append(node("path", { d: "M96 84H108V96Z", fill: f(c.prop) }));
+        g.append(arrow);
+      }
     }
   }
 
@@ -275,13 +311,16 @@
       silhouette = false,
       beaten = false,
       angry = false,
+      worried = false,
+      full = false,
+      cutout = false,
       size = null,
       cls = "",
       label = "",
     } = options;
     const svg = node("svg", {
-      viewBox: "0 0 120 120",
-      class: ["crook-svg", beaten ? "is-beaten" : "", angry ? "is-angry" : "", silhouette ? "is-silhouette" : "", cls]
+      viewBox: cutout ? "12 2 96 92" : full ? "-8 -6 136 132" : "0 0 120 120",
+      class: ["crook-svg", beaten ? "is-beaten" : "", angry ? "is-angry" : "", worried ? "is-worried" : "", silhouette ? "is-silhouette" : "", cutout ? "is-cutout" : "", cls]
         .filter(Boolean)
         .join(" "),
       role: label ? "img" : "presentation",
@@ -293,8 +332,8 @@
       svg.setAttribute("height", String(size));
     }
     const silColor = silhouette === true ? "#0F1B44" : (typeof silhouette === "string" ? silhouette : null);
-    const g = addShouldersAndHead(svg, c, silColor);
-    decorate(g, c, silColor);
+    const g = addShouldersAndHead(svg, c, silColor, full, cutout);
+    decorate(g, c, silColor, cutout);
     return svg;
   }
 

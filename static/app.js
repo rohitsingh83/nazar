@@ -3,8 +3,12 @@ const $ = (id) => document.getElementById(id);
 const all = (selector) => document.querySelectorAll(selector);
 const I18N = window.NAZAR_I18N;
 const CROOKS = window.NAZAR_CROOKS;
-const LANG_KEY = "nazar.language", SIZE_KEY = "nazar.largeText", BEST_KEY = "nazar.best", WARMUP_KEY = "nazar.warmupBest";
+const LANG_KEY = "nazar.language", SIZE_KEY = "nazar.largeText", BEST_KEY = "nazar.best", WARMUP_KEY = "nazar.warmupBest", STEPS_KEY = "nazar.paidSteps";
 const REDUCED = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const buzz = (pattern) => {
+  if (REDUCED() || !navigator.vibrate) return;
+  try { navigator.vibrate(pattern); } catch { /* ignore */ }
+};
 const store = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, value); } catch { /* storage unavailable */ } },
@@ -33,6 +37,7 @@ function crookName(id) {
 function applyTextSize() {
   document.documentElement.classList.toggle("large-text", largeText);
   $("size-toggle").setAttribute("aria-pressed", String(largeText));
+  if (typeof syncHeroCrooksLayout === "function") syncHeroCrooksLayout();
 }
 
 function applyLanguage() {
@@ -63,6 +68,7 @@ function applyLanguage() {
   for (const node of all(".bubble.user .who")) node.textContent = t("who_you");
   for (const btn of all(".bubble-listen")) btn.textContent = t("listen");
   if (lastScore) renderScore(lastScore);
+  refreshHeroCrookLabels();
   updateHero();
 }
 
@@ -141,9 +147,309 @@ function updateHero() {
   $("hero-sub").textContent = sub;
   if (changedToResult) triggerHeroRipple(state);
   if (state !== "idle" && state !== "train") $("iris").style.transform = "";
+  syncHeroCrooksLayout(state);
 }
 
+// ---------------- THE CROOKS ARE WATCHING (hero bottom edge >=900px + phone example heads) ----------------
+const CROOK_IDS = ["digital_arrest", "kyc_update", "job_offer", "courier_parcel", "upi_refund", "investment_tip"];
+const PEEK_SIZES = ["clamp(114px, 10.5vw, 152px)", "clamp(132px, 12.2vw, 174px)", "clamp(108px, 10vw, 146px)"];
+let heroPeekButtons = {};
+let heroPeekGroup = 0; // 0 = first 3, 1 = last 3
+let heroPeekSwapTimer = null;
+let heroPeekRotateTimer = null;
+let heroPeekDuckTimers = {};
+let heroPeekCanShow = false;
+let heroPeekState = "idle";
+
+function buildHeroCrooks() {
+  const host = $("hero-crooks");
+  if (!host || !CROOKS || host.childElementCount) return;
+  for (const id of CROOK_IDS) {
+    const portrait = CROOKS.createPortrait(id, { cutout: true });
+    const stamp = el("span", { class: "peek-caught-stamp", "aria-hidden": "true" }, t("caught_stamp"));
+    const btn = el("button", {
+      type: "button",
+      class: "peek-btn",
+      "data-crook": id,
+      "aria-label": t("peek_open_label", { name: crookName(id) }),
+      onclick: () => openCrookCard(id),
+    }, el("span", { class: "peek-frame" }, portrait), stamp);
+    heroPeekButtons[id] = btn;
+    host.append(btn);
+  }
+  applyPeekGroup(0, false);
+  buildExampleCrooks();
+  syncHeroCrooksLayout();
+  schedulePeekRotate();
+}
+
+function buildExampleCrooks() {
+  const host = $("example-crooks");
+  if (!host || !CROOKS || host.childElementCount) return;
+  for (const id of ["digital_arrest", "kyc_update", "upi_refund"]) {
+    host.append(el("span", { class: "example-peek" }, CROOKS.createPortrait(id, { cutout: true })));
+  }
+}
+
+function refreshHeroCrookLabels() {
+  for (const id of CROOK_IDS) {
+    const btn = heroPeekButtons[id];
+    if (!btn) continue;
+    btn.setAttribute("aria-label", t("peek_open_label", { name: crookName(id) }));
+    const stamp = btn.querySelector(".peek-caught-stamp");
+    if (stamp) stamp.textContent = t("caught_stamp");
+  }
+}
+
+function openCrookCard(id) {
+  showView("train");
+  if (!busy) {
+    clearHangUpTimer();
+    scoringInFlight = false;
+    scoredThisRun = false;
+    current = lastScore = null;
+    stopSpeaking();
+    showTrainPart("pick");
+    updateHero();
+  }
+  requestAnimationFrame(() => {
+    const card = document.querySelector(`.scenario[data-scenario-id="${id}"]`);
+    if (card) {
+      card.scrollIntoView({ behavior: REDUCED() ? "auto" : "smooth", block: "center" });
+      card.querySelector("button")?.focus({ preventScroll: true });
+    }
+  });
+}
+
+function applyPeekGroup(groupIdx, animate = true) {
+  heroPeekGroup = groupIdx;
+  const activeIds = groupIdx === 0 ? CROOK_IDS.slice(0, 3) : CROOK_IDS.slice(3, 6);
+  const showActive = () => {
+    CROOK_IDS.forEach((id) => {
+      const btn = heroPeekButtons[id];
+      if (!btn) return;
+      const slot = activeIds.indexOf(id);
+      if (slot >= 0) {
+        btn.hidden = false;
+        btn.style.setProperty("--peek-size", PEEK_SIZES[slot]);
+        btn.classList.remove("is-swapping", "is-hidden");
+      } else {
+        btn.hidden = true;
+        btn.classList.remove("is-ducked", "is-worried", "is-caught", "is-swapping", "is-hidden");
+        const svg = btn.querySelector(".crook-svg");
+        if (svg) svg.classList.remove("is-worried");
+      }
+    });
+  };
+  if (!animate || REDUCED()) {
+    showActive();
+    return;
+  }
+  for (const id of CROOK_IDS) heroPeekButtons[id]?.classList.add("is-swapping");
+  clearTimeout(heroPeekSwapTimer);
+  heroPeekSwapTimer = setTimeout(() => {
+    if (heroPeekState !== "idle" && heroPeekState !== "train") return;
+    showActive();
+  }, 320);
+}
+
+function schedulePeekRotate() {
+  clearInterval(heroPeekRotateTimer);
+  heroPeekRotateTimer = setInterval(() => {
+    if (REDUCED() || document.hidden || !heroPeekCanShow) return;
+    if (heroPeekState !== "idle" && heroPeekState !== "train") return;
+    applyPeekGroup(heroPeekGroup === 0 ? 1 : 0, true);
+  }, 7000);
+}
+
+function resetCaughtFit(btn) {
+  if (!btn) return;
+  btn.style.removeProperty("--caught-y");
+  btn.style.removeProperty("--caught-scale");
+}
+
+function fitCaughtCrook(btn) {
+  const hero = document.querySelector(".hero");
+  const ht = document.querySelector(".hero-text");
+  const stamp = btn?.querySelector(".peek-caught-stamp");
+  if (!hero || !ht || !btn || !stamp) return;
+  const free = hero.getBoundingClientRect().bottom - ht.getBoundingClientRect().bottom;
+  if (free < 110) {
+    resetCaughtFit(btn);
+    heroPeekCanShow = false;
+    $("hero-crooks")?.classList.remove("can-show");
+    $("hero-spotlight")?.classList.remove("on");
+    return;
+  }
+  const baseH = btn.offsetHeight;
+  if (!baseH) return;
+  const rad = (9 * Math.PI) / 180;
+  const stampH = stamp.offsetHeight * Math.cos(rad) + stamp.offsetWidth * Math.sin(rad);
+  const stampCenterY = stamp.offsetTop + stamp.offsetHeight / 2;
+  const stampTopFromBtnTop = stampCenterY - stampH / 2;
+  const unscaledVisualH = baseH - Math.min(0, stampTopFromBtnTop);
+  const defaultY = 0.04 * baseH;
+  const defaultScale = 1.12;
+  const defaultRestingH = defaultScale * unscaledVisualH - defaultY;
+  const available = free - 16;
+
+  if (defaultRestingH <= available) {
+    resetCaughtFit(btn);
+    return;
+  }
+  const extraDropMax = Math.min(18, baseH * 0.10);
+  const yPx = Math.min(defaultY + extraDropMax, Math.max(defaultY, defaultRestingH - available + defaultY));
+  const targetScale = Math.min(defaultScale, Math.max(0.56, (available + yPx) / unscaledVisualH));
+  let finalYPx = yPx;
+  if (targetScale * unscaledVisualH - finalYPx > available) {
+    finalYPx = Math.ceil(targetScale * unscaledVisualH - available);
+  }
+  btn.style.setProperty("--caught-y", `${finalYPx.toFixed(1)}px`);
+  btn.style.setProperty("--caught-scale", targetScale.toFixed(3));
+}
+
+function syncHeroCrooksLayout(nextState) {
+  const host = $("hero-crooks");
+  const hero = document.querySelector(".hero");
+  const ht = document.querySelector(".hero-text");
+  if (!host || !hero || !ht) return;
+  const state = nextState || document.body.dataset.state || "idle";
+  const wide = matchMedia("(min-width: 900px)").matches;
+  const free = hero.getBoundingClientRect().bottom - ht.getBoundingClientRect().bottom;
+  const minFree = state === "scam" ? 110 : 120;
+  heroPeekCanShow = wide && free >= minFree;
+  host.classList.toggle("can-show", heroPeekCanShow);
+  if (heroPeekCanShow) {
+    syncHeroCrooksState(state);
+  } else {
+    heroPeekState = state;
+    $("hero-spotlight")?.classList.remove("on");
+  }
+}
+
+function syncHeroCrooksState(state) {
+  heroPeekState = state;
+  const spot = $("hero-spotlight");
+  if (!spot || !CROOK_IDS.length || !Object.keys(heroPeekButtons).length) return;
+  clearTimeout(heroPeekSwapTimer);
+  spot.classList.remove("on");
+
+  if (state === "scam") {
+    const targetId = lastVerdict?.practice_scenario && heroPeekButtons[lastVerdict.practice_scenario]
+      ? lastVerdict.practice_scenario
+      : null;
+    for (const id of CROOK_IDS) {
+      const btn = heroPeekButtons[id];
+      const svg = btn.querySelector(".crook-svg");
+      if (svg) svg.classList.remove("is-worried");
+      const pupils = btn.querySelector(".crook-pupils");
+      if (pupils) pupils.style.transform = "";
+      btn.classList.remove("is-ducked", "is-swapping");
+      if (id === targetId) {
+        btn.hidden = false;
+        btn.style.setProperty("--peek-size", "clamp(132px, 12.2vw, 174px)");
+        btn.classList.remove("is-hidden");
+        btn.classList.add("is-caught");
+      } else {
+        resetCaughtFit(btn);
+        btn.classList.remove("is-caught");
+        btn.classList.add("is-hidden");
+        btn.hidden = true;
+      }
+    }
+    if (targetId && heroPeekCanShow) {
+      const targetBtn = heroPeekButtons[targetId];
+      fitCaughtCrook(targetBtn);
+      if (heroPeekCanShow) {
+        requestAnimationFrame(() => {
+          if (!heroPeekCanShow || heroPeekState !== "scam") return;
+          const heroRect = document.querySelector(".hero").getBoundingClientRect();
+          const btnRect = targetBtn.getBoundingClientRect();
+          if (heroRect.width) {
+            spot.style.setProperty("--spot-x", `${btnRect.left - heroRect.left + btnRect.width / 2}px`);
+          }
+          spot.classList.add("on");
+        });
+      }
+    }
+    return;
+  }
+
+  if (state === "safe" || state === "help") {
+    for (const id of CROOK_IDS) {
+      const btn = heroPeekButtons[id];
+      resetCaughtFit(btn);
+      btn.classList.remove("is-caught", "is-worried", "is-ducked", "is-swapping");
+      btn.querySelector(".crook-svg")?.classList.remove("is-worried");
+      btn.classList.add("is-hidden");
+    }
+    return;
+  }
+
+  // Restore current trio for idle / train / scanning / help / suspicious
+  applyPeekGroup(heroPeekGroup, false);
+  const eyeRect = $("eye")?.getBoundingClientRect();
+  for (const id of CROOK_IDS) {
+    const btn = heroPeekButtons[id];
+    const svg = btn.querySelector(".crook-svg");
+    const pupils = btn.querySelector(".crook-pupils");
+    resetCaughtFit(btn);
+    btn.classList.remove("is-caught", "is-hidden");
+    if (state === "scanning") {
+      if (svg) svg.classList.add("is-worried");
+      if (pupils && eyeRect && !btn.hidden) {
+        const r = btn.getBoundingClientRect();
+        const dx = eyeRect.left + eyeRect.width / 2 - (r.left + r.width / 2);
+        const dy = eyeRect.top + eyeRect.height / 2 - (r.top + r.height / 2);
+        const dist = Math.hypot(dx, dy) || 1;
+        pupils.style.transform = `translate(${((dx / dist) * 2.2).toFixed(2)}px, ${((dy / dist) * 2.2).toFixed(2)}px)`;
+      }
+    } else {
+      if (svg) svg.classList.remove("is-worried");
+    }
+  }
+}
+
+function updateHeroCrooksPointer(x, y) {
+  if (!heroPeekCanShow || REDUCED()) return;
+  if (heroPeekState !== "idle" && heroPeekState !== "train") return;
+  const heroRect = document.querySelector(".hero")?.getBoundingClientRect();
+  if (!heroRect) return;
+  for (const id of CROOK_IDS) {
+    const btn = heroPeekButtons[id];
+    if (!btn || btn.hidden || btn.classList.contains("is-swapping")) continue;
+    const r = btn.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const restCy = heroRect.bottom - r.height * 0.38;
+    const dist = Math.hypot(x - cx, y - restCy);
+    if (dist < 90 && !btn.classList.contains("is-ducked")) {
+      btn.classList.add("is-ducked");
+      clearTimeout(heroPeekDuckTimers[id]);
+      heroPeekDuckTimers[id] = setTimeout(() => {
+        btn.classList.remove("is-ducked");
+      }, 1500);
+    }
+    const pupils = btn.querySelector(".crook-pupils");
+    if (pupils) {
+      const d = dist || 1;
+      const nx = ((x - cx) / d) * Math.min(1, d / 160);
+      const ny = ((y - restCy) / d) * Math.min(1, d / 160);
+      pupils.style.transform = `translate(${(nx * 2.6).toFixed(2)}px, ${(ny * 1.8).toFixed(2)}px)`;
+    }
+  }
+}
+
+window.addEventListener("resize", () => {
+  syncHeroCrooksLayout();
+  drawExampleLines();
+}, { passive: true });
+document.fonts?.ready?.then(() => {
+  syncHeroCrooksLayout();
+  drawExampleLines();
+});
+
 function lookAt(x, y) {
+  updateHeroCrooksPointer(x, y);
   if (!["idle", "train"].includes(document.body.dataset.state)) return;
   const r = $("eye").getBoundingClientRect();
   if (!r.width) return;
@@ -279,6 +585,36 @@ function clearExTimers() {
   exTimers = [];
 }
 
+function drawExampleLines(litCount = exLabelEls.length) {
+  const svg = $("ex-lines");
+  const grid = $("ex-grid");
+  if (!svg || !grid || !exMarkEls.length || !exLabelEls.length) return;
+  const gRect = grid.getBoundingClientRect();
+  if (!gRect.width || getComputedStyle(svg).display === "none") {
+    svg.replaceChildren();
+    return;
+  }
+  svg.setAttribute("viewBox", `0 0 ${gRect.width} ${gRect.height}`);
+  const NS = "http://www.w3.org/2000/svg";
+  const paths = [];
+  for (let i = 0; i < Math.min(exMarkEls.length, exLabelEls.length); i++) {
+    const rects = exMarkEls[i].getClientRects();
+    const mRect = rects[rects.length - 1] || exMarkEls[i].getBoundingClientRect();
+    const lRect = exLabelEls[i].getBoundingClientRect();
+    if (!mRect.width || !lRect.width) continue;
+    const x1 = mRect.right - gRect.left + 2;
+    const y1 = mRect.top + mRect.height / 2 - gRect.top;
+    const x2 = lRect.left - gRect.left - 3;
+    const y2 = lRect.top + lRect.height / 2 - gRect.top;
+    const cx = x1 + (x2 - x1) * 0.55;
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", `M${x1.toFixed(1)} ${y1.toFixed(1)} C${cx.toFixed(1)} ${y1.toFixed(1)} ${cx.toFixed(1)} ${y2.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`);
+    if (i < litCount || exLabelEls[i].classList.contains("on")) path.classList.add("on");
+    paths.push(path);
+  }
+  svg.replaceChildren(...paths);
+}
+
 function populateExampleDOM(item) {
   $("ex-sender").textContent = item.sender;
   const textNode = $("ex-text");
@@ -312,6 +648,10 @@ function populateExampleDOM(item) {
   if (cursor < text.length) pieces.push(text.slice(cursor));
   textNode.replaceChildren(...pieces);
   labelsNode.replaceChildren(...exLabelEls);
+  const verdict = $("ex-verdict");
+  if (verdict) verdict.classList.remove("on");
+  const doLine = $("ex-verdict-do");
+  if (doLine) doLine.textContent = dict().example_do?.[exIndex] || "";
 }
 
 function renderLiveExample(reset = false) {
@@ -323,20 +663,18 @@ function renderLiveExample(reset = false) {
   const phone = $("ex-phone");
   phone.classList.remove("fading");
   populateExampleDOM(item);
+  const verdict = $("ex-verdict");
 
-  // Reduced motion: show final state statically, zero loop
-  if (REDUCED()) {
+  // Reduced motion or paused: show final state statically, zero loop
+  if (REDUCED() || isExamplePaused()) {
     for (const mk of exMarkEls) mk.classList.add("on");
     for (const lb of exLabelEls) lb.classList.add("on");
+    if (verdict) verdict.classList.add("on");
+    requestAnimationFrame(() => drawExampleLines(exLabelEls.length));
     return;
   }
 
-  // If paused right now, leave first frame visible and wait to resume
-  if (isExamplePaused()) {
-    for (const mk of exMarkEls) mk.classList.add("on");
-    for (const lb of exLabelEls) lb.classList.add("on");
-    return;
-  }
+  requestAnimationFrame(() => drawExampleLines(0));
 
   const scan = $("ex-scan");
   scan.classList.remove("sweeping");
@@ -348,11 +686,18 @@ function renderLiveExample(reset = false) {
       if (isExamplePaused()) return;
       mk.classList.add("on");
       exLabelEls[idx]?.classList.add("on");
+      drawExampleLines(idx + 1);
       if (document.body.dataset.state === "idle") lookAtElement(mk);
     }, 950 + idx * 920));
   });
 
-  const holdAt = 950 + exMarkEls.length * 920 + 2600;
+  const verdictAt = 950 + exMarkEls.length * 920 + 220;
+  exTimers.push(setTimeout(() => {
+    if (isExamplePaused()) return;
+    if (verdict) verdict.classList.add("on");
+  }, verdictAt));
+
+  const holdAt = verdictAt + 2700;
   exTimers.push(setTimeout(() => {
     if (isExamplePaused()) return;
     phone.classList.add("fading");
@@ -459,8 +804,17 @@ function playSubtitles(fullText, durationSec = 0) {
 }
 
 // ---------------- read aloud & real Gemini voice for practice calls ----------------
+const GREETING_FILES = {
+  English: "call-hello-en.wav",
+  Hindi: "call-hello-hi.wav",
+  Telugu: "call-hello-te.wav",
+};
+// Populated once greeting clips are present in static/samples/ (avoids 404 console noise when absent)
+const AVAILABLE_GREETINGS = new Set(["call-hello-en.wav", "call-hello-hi.wav", "call-hello-te.wav"]);
+
 let speakingBtn = null;
 let callAudioCtx = null, callAudioSource = null, callAudioAbort = null, callAudioRaf = null, callAudioSeq = 0;
+let callGreetingSource = null, callGreetingActive = false, callFirstPrefetch = null;
 let fallbackWaveTimer = null;
 
 function unlockCallAudio() {
@@ -482,13 +836,26 @@ function resetRingBars() {
   }
 }
 
+function clearFirstPrefetch() {
+  if (!callFirstPrefetch) return;
+  clearTimeout(callFirstPrefetch.timer);
+  try { callFirstPrefetch.ac.abort(); } catch { /* ignore */ }
+  callFirstPrefetch = null;
+}
+
 function stopCallAudio() {
   callAudioSeq += 1;
+  clearFirstPrefetch();
+  callGreetingActive = false;
   clearSubtitleTimer();
   clearInterval(fallbackWaveTimer);
   fallbackWaveTimer = null;
   if (callAudioAbort) { callAudioAbort.abort(); callAudioAbort = null; }
   if (callAudioRaf) { cancelAnimationFrame(callAudioRaf); callAudioRaf = null; }
+  if (callGreetingSource) {
+    try { callGreetingSource.onended = null; callGreetingSource.stop(); } catch { /* ignore */ }
+    callGreetingSource = null;
+  }
   if (callAudioSource) {
     try { callAudioSource.onended = null; callAudioSource.stop(); } catch { /* ignore */ }
     callAudioSource = null;
@@ -519,121 +886,234 @@ function setCallWave(on, live = false) {
   }
 }
 
-async function speakCallLine(rawText) {
+function driveWaveFromBuffer(decoded, seq, onEnded) {
+  if (!callAudioCtx) return;
+  const src = callAudioCtx.createBufferSource();
+  src.buffer = decoded;
+  const analyser = callAudioCtx.createAnalyser();
+  analyser.fftSize = 64;
+  src.connect(analyser);
+  analyser.connect(callAudioCtx.destination);
+  callAudioSource = src;
+  setCallWave(true, true);
+
+  const bins = new Uint8Array(analyser.frequencyBinCount);
+  const bars = [...all("#call-wave .wave-bars i")];
+  const ringBars = [...all("#call-ring-wave rect")];
+  const ambientRings = [...all("#call-ambient-rings i")];
+  const tick = () => {
+    if (seq !== callAudioSeq || !callAudioSource) return;
+    analyser.getByteFrequencyData(bins);
+    let sum = 0;
+    for (let i = 0; i < bins.length; i++) sum += bins[i];
+    const avg = bins.length ? sum / (bins.length * 255) : 0;
+    for (let i = 0; i < bars.length; i++) {
+      const v = (bins[i % bins.length] || 0) / 255;
+      bars[i].style.transform = `scaleY(${Math.max(0.18, v).toFixed(2)})`;
+    }
+    for (let i = 0; i < ringBars.length; i++) {
+      const v = (bins[i % bins.length] || 0) / 255;
+      ringBars[i].style.transform = `scaleY(${(0.22 + v * 1.15).toFixed(2)})`;
+    }
+    if (!REDUCED()) {
+      for (let i = 0; i < ambientRings.length; i++) {
+        const boost = avg * (0.08 + i * 0.045);
+        ambientRings[i].style.transform = `translate(-50%, -50%) scale(${(1 + boost).toFixed(3)})`;
+        ambientRings[i].style.opacity = (0.38 + avg * 0.5).toFixed(2);
+      }
+    }
+    callAudioRaf = requestAnimationFrame(tick);
+  };
+  src.onended = () => {
+    if (seq !== callAudioSeq) return;
+    callAudioSource = null;
+    if (callAudioRaf) { cancelAnimationFrame(callAudioRaf); callAudioRaf = null; }
+    setCallWave(false, false);
+    if (onEnded) onEnded();
+  };
+  src.start(0);
+  tick();
+}
+
+function speakBrowserFallback(clean, seq) {
+  if (seq !== callAudioSeq || !current?.call) return;
+  const ok = say(clean, {
+    rate: 1.05,
+    onstart: () => {
+      if (seq !== callAudioSeq) return;
+      setCallWave(true, false);
+      clearInterval(fallbackWaveTimer);
+      if (!REDUCED()) {
+        const ringBars = [...all("#call-ring-wave rect")];
+        const ambientRings = [...all("#call-ambient-rings i")];
+        fallbackWaveTimer = setInterval(() => {
+          if (seq !== callAudioSeq || !current?.call) return clearInterval(fallbackWaveTimer);
+          let sum = 0;
+          for (let i = 0; i < ringBars.length; i++) {
+            const s = 0.25 + Math.random() * 0.72;
+            sum += s;
+            ringBars[i].style.transform = `scaleY(${s.toFixed(2)})`;
+          }
+          const avg = ringBars.length ? sum / ringBars.length : 0.4;
+          for (let i = 0; i < ambientRings.length; i++) {
+            const boost = (avg - 0.25) * (0.045 + i * 0.025);
+            ambientRings[i].style.transform = `translate(-50%, -50%) scale(${(1 + boost).toFixed(3)})`;
+            ambientRings[i].style.opacity = (0.36 + avg * 0.34).toFixed(2);
+          }
+        }, 120);
+      }
+    },
+    onend: () => {
+      if (seq !== callAudioSeq) return;
+      clearInterval(fallbackWaveTimer);
+      fallbackWaveTimer = null;
+      setCallWave(false, false);
+    },
+  });
+  if (!ok) toast(t("no_voice_call"));
+}
+
+async function playAudioResult(clean, buf, seq) {
+  if (seq !== callAudioSeq || !current?.call) return false;
+  if (!buf) return false;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return false;
+  if (!callAudioCtx || callAudioCtx.state === "closed") callAudioCtx = new AudioCtx();
+  if (callAudioCtx.state === "suspended") await callAudioCtx.resume().catch(() => {});
+  const decoded = await callAudioCtx.decodeAudioData(buf);
+  if (seq !== callAudioSeq || !current?.call) return false;
+  // Re-sync subtitle pacing to actual Gemini audio duration
+  playSubtitles(clean, decoded.duration);
+  driveWaveFromBuffer(decoded, seq);
+  return true;
+}
+
+function flushPrefetchedFirstLine(seq) {
+  if (seq !== callAudioSeq || !current?.call || !callFirstPrefetch || callFirstPrefetch.seq !== seq) return;
+  const pf = callFirstPrefetch;
+  callFirstPrefetch = null;
+  callAudioAbort = pf.ac;
+  playSubtitles(pf.text, 0);
+  pf.promise
+    .then((res) => {
+      if (pf.seq !== callAudioSeq || !current?.call) return;
+      if (res?.buf) return playAudioResult(pf.text, res.buf, pf.seq).then((ok) => {
+        if (!ok) speakBrowserFallback(pf.text, pf.seq);
+      });
+      speakBrowserFallback(pf.text, pf.seq);
+    })
+    .catch(() => {
+      speakBrowserFallback(pf.text, pf.seq);
+    })
+    .finally(() => {
+      clearTimeout(pf.timer);
+      if (callAudioAbort === pf.ac) callAudioAbort = null;
+    });
+}
+
+function prefetchFirstCallLine(clean, seq) {
+  clearFirstPrefetch();
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 11000);
+  const promise = fetch("/api/speak", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: clean, language: lang(), first_line: true }),
+    signal: ac.signal,
+  })
+    .then(async (res) => {
+      if (!res.ok) return { buf: null };
+      const buf = await res.arrayBuffer();
+      return { buf };
+    })
+    .catch(() => ({ buf: null }))
+    .finally(() => {
+      clearTimeout(timer);
+    });
+  callFirstPrefetch = { seq, text: clean, ac, timer, promise };
+}
+
+async function playCallGreeting() {
+  const file = GREETING_FILES[lang()];
+  if (!file || !AVAILABLE_GREETINGS.has(file) || !current?.call) return false;
+  const greetingText = t("call_hello_text");
+  const seq = callAudioSeq;
+  callGreetingActive = true;
+  try {
+    const res = await fetch(`/static/samples/${file}`);
+    if (!res.ok || seq !== callAudioSeq || !current?.call) {
+      if (seq === callAudioSeq) { callGreetingActive = false; flushPrefetchedFirstLine(seq); }
+      return false;
+    }
+    const buf = await res.arrayBuffer();
+    if (seq !== callAudioSeq || !current?.call) {
+      if (seq === callAudioSeq) { callGreetingActive = false; flushPrefetchedFirstLine(seq); }
+      return false;
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) {
+      if (seq === callAudioSeq) { callGreetingActive = false; flushPrefetchedFirstLine(seq); }
+      return false;
+    }
+    if (!callAudioCtx || callAudioCtx.state === "closed") callAudioCtx = new AudioCtx();
+    if (callAudioCtx.state === "suspended") await callAudioCtx.resume().catch(() => {});
+    const decoded = await callAudioCtx.decodeAudioData(buf);
+    if (seq !== callAudioSeq || !current?.call) {
+      if (seq === callAudioSeq) { callGreetingActive = false; flushPrefetchedFirstLine(seq); }
+      return false;
+    }
+
+    // Record greeting in history/transcript so scoring sees what the caller said
+    history.unshift({ role: "model", text: greetingText });
+    playSubtitles(greetingText, decoded.duration);
+
+    driveWaveFromBuffer(decoded, seq, () => {
+      callGreetingSource = null;
+      callGreetingActive = false;
+      flushPrefetchedFirstLine(seq);
+    });
+    callGreetingSource = callAudioSource;
+    return true;
+  } catch {
+    if (seq === callAudioSeq) {
+      callGreetingActive = false;
+      flushPrefetchedFirstLine(seq);
+    }
+    return false;
+  }
+}
+
+async function speakCallLine(rawText, { firstLine = false } = {}) {
   const clean = (rawText || "").replace(/\[[^\]]*\]/g, "").trim().slice(0, 600);
   if (!clean || !current?.call) return;
+  if (firstLine && callGreetingActive) {
+    // Request voice right away in parallel while the greeting is still playing
+    prefetchFirstCallLine(clean, callAudioSeq);
+    return;
+  }
   stopSpeaking();
   const seq = callAudioSeq;
   const ac = new AbortController();
   callAudioAbort = ac;
-  const timer = setTimeout(() => ac.abort(), 6500);
+  const waitMs = firstLine ? 11000 : 6500;
+  const timer = setTimeout(() => ac.abort(), waitMs);
   playSubtitles(clean, 0);
-
-  const fallbackToBrowser = () => {
-    if (seq !== callAudioSeq || !current?.call) return;
-    const ok = say(clean, {
-      rate: 1.05,
-      onstart: () => {
-        if (seq !== callAudioSeq) return;
-        setCallWave(true, false);
-        clearInterval(fallbackWaveTimer);
-        if (!REDUCED()) {
-          const ringBars = [...all("#call-ring-wave rect")];
-          const ambientRings = [...all("#call-ambient-rings i")];
-          fallbackWaveTimer = setInterval(() => {
-            if (seq !== callAudioSeq || !current?.call) return clearInterval(fallbackWaveTimer);
-            let sum = 0;
-            for (let i = 0; i < ringBars.length; i++) {
-              const s = 0.25 + Math.random() * 0.72;
-              sum += s;
-              ringBars[i].style.transform = `scaleY(${s.toFixed(2)})`;
-            }
-            const avg = ringBars.length ? sum / ringBars.length : 0.4;
-            for (let i = 0; i < ambientRings.length; i++) {
-              const boost = (avg - 0.25) * (0.045 + i * 0.025);
-              ambientRings[i].style.transform = `translate(-50%, -50%) scale(${(1 + boost).toFixed(3)})`;
-              ambientRings[i].style.opacity = (0.36 + avg * 0.34).toFixed(2);
-            }
-          }, 120);
-        }
-      },
-      onend: () => {
-        if (seq !== callAudioSeq) return;
-        clearInterval(fallbackWaveTimer);
-        fallbackWaveTimer = null;
-        setCallWave(false, false);
-      },
-    });
-    if (!ok) toast(t("no_voice_call"));
-  };
 
   try {
     const res = await fetch("/api/speak", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: clean, language: lang() }),
+      body: JSON.stringify({ text: clean, language: lang(), ...(firstLine ? { first_line: true } : {}) }),
       signal: ac.signal,
     });
     if (seq !== callAudioSeq || !current?.call) return;
-    if (!res.ok) return fallbackToBrowser();
+    if (!res.ok) return speakBrowserFallback(clean, seq);
     const buf = await res.arrayBuffer();
     if (seq !== callAudioSeq || !current?.call) return;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return fallbackToBrowser();
-    if (!callAudioCtx || callAudioCtx.state === "closed") callAudioCtx = new AudioCtx();
-    if (callAudioCtx.state === "suspended") await callAudioCtx.resume().catch(() => {});
-    const decoded = await callAudioCtx.decodeAudioData(buf);
-    if (seq !== callAudioSeq || !current?.call) return;
-
-    // Re-sync subtitle pacing to actual Gemini audio duration
-    playSubtitles(clean, decoded.duration);
-
-    const src = callAudioCtx.createBufferSource();
-    src.buffer = decoded;
-    const analyser = callAudioCtx.createAnalyser();
-    analyser.fftSize = 64;
-    src.connect(analyser);
-    analyser.connect(callAudioCtx.destination);
-    callAudioSource = src;
-    setCallWave(true, true);
-
-    const bins = new Uint8Array(analyser.frequencyBinCount);
-    const bars = [...all("#call-wave .wave-bars i")];
-    const ringBars = [...all("#call-ring-wave rect")];
-    const ambientRings = [...all("#call-ambient-rings i")];
-    const tick = () => {
-      if (seq !== callAudioSeq || !callAudioSource) return;
-      analyser.getByteFrequencyData(bins);
-      let sum = 0;
-      for (let i = 0; i < bins.length; i++) sum += bins[i];
-      const avg = bins.length ? sum / (bins.length * 255) : 0;
-      for (let i = 0; i < bars.length; i++) {
-        const v = (bins[i % bins.length] || 0) / 255;
-        bars[i].style.transform = `scaleY(${Math.max(0.18, v).toFixed(2)})`;
-      }
-      for (let i = 0; i < ringBars.length; i++) {
-        const v = (bins[i % bins.length] || 0) / 255;
-        ringBars[i].style.transform = `scaleY(${(0.22 + v * 1.15).toFixed(2)})`;
-      }
-      if (!REDUCED()) {
-        for (let i = 0; i < ambientRings.length; i++) {
-          const boost = avg * (0.08 + i * 0.045);
-          ambientRings[i].style.transform = `translate(-50%, -50%) scale(${(1 + boost).toFixed(3)})`;
-          ambientRings[i].style.opacity = (0.38 + avg * 0.5).toFixed(2);
-        }
-      }
-      callAudioRaf = requestAnimationFrame(tick);
-    };
-    src.onended = () => {
-      if (seq !== callAudioSeq) return;
-      callAudioSource = null;
-      if (callAudioRaf) { cancelAnimationFrame(callAudioRaf); callAudioRaf = null; }
-      setCallWave(false, false);
-    };
-    src.start(0);
-    tick();
+    const ok = await playAudioResult(clean, buf, seq);
+    if (!ok) speakBrowserFallback(clean, seq);
   } catch {
-    fallbackToBrowser();
+    speakBrowserFallback(clean, seq);
   } finally {
     clearTimeout(timer);
     if (callAudioAbort === ac) callAudioAbort = null;
@@ -778,6 +1258,46 @@ function encodeWav16kMono(samples, sampleRate = TARGET_SAMPLE_RATE) {
   }
   return new Uint8Array(buffer);
 }
+function downsamplePeaks(channelData, bars = 120) {
+  const len = channelData.length;
+  if (!len) return [];
+  const step = Math.max(1, Math.floor(len / bars));
+  const out = [];
+  for (let i = 0; i < bars; i++) {
+    const start = i * step;
+    if (start >= len) break;
+    const end = Math.min(len, start + step);
+    let max = 0;
+    for (let j = start; j < end; j++) {
+      const a = Math.abs(channelData[j]);
+      if (a > max) max = a;
+    }
+    out.push(max);
+  }
+  const peak = Math.max(0.05, ...out);
+  return out.map((v) => v / peak);
+}
+
+function peaksFromWavBytes(bytes, bars = 120) {
+  if (!bytes || bytes.length < 48) return [];
+  try {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let pos = 12;
+    let dataOff = 44, dataLen = bytes.length - 44;
+    while (pos + 8 <= bytes.length) {
+      const id = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
+      const sz = dv.getUint32(pos + 4, true);
+      if (id === "data") { dataOff = pos + 8; dataLen = Math.min(sz, bytes.length - dataOff); break; }
+      pos += 8 + sz + (sz % 2);
+    }
+    const sampleCount = Math.floor(dataLen / 2);
+    if (sampleCount < 4) return [];
+    const floats = new Float32Array(sampleCount);
+    for (let i = 0; i < sampleCount; i++) floats[i] = dv.getInt16(dataOff + i * 2, true) / 0x8000;
+    return downsamplePeaks(floats, bars);
+  } catch { return []; }
+}
+
 async function decodeToWav16k(arrayBuffer) {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) throw new Error(t("audio_invalid"));
@@ -799,18 +1319,20 @@ async function decodeToWav16k(arrayBuffer) {
   src.connect(offline.destination);
   src.start(0, 0, duration);
   const rendered = await offline.startRendering();
-  const wavBytes = encodeWav16kMono(rendered.getChannelData(0), TARGET_SAMPLE_RATE);
+  const mono = rendered.getChannelData(0);
+  const wavBytes = encodeWav16kMono(mono, TARGET_SAMPLE_RATE);
   if (wavBytes.length > MAX_AUDIO_BYTES) throw new Error(t("audio_big"));
-  return { wavBytes, cut, duration };
+  return { wavBytes, cut, duration, samples: downsamplePeaks(mono, 120) };
 }
 
-function setPendingWav(wavBytes, { cut = false, duration = 0 } = {}) {
+function setPendingWav(wavBytes, { cut = false, duration = 0, samples = null } = {}) {
   if (wavBytes.length > MAX_AUDIO_BYTES) { toast(t("audio_big")); return; }
   if (pendingImage) { clearImage(); toast(t("audio_with_image")); }
   if (pendingAudio?.url) URL.revokeObjectURL(pendingAudio.url);
   const blob = new Blob([wavBytes], { type: "audio/wav" });
   const url = URL.createObjectURL(blob);
-  pendingAudio = { mime_type: "audio/wav", data_base64: bytesToBase64(wavBytes), url, cut, duration };
+  const peaks = Array.isArray(samples) && samples.length ? samples : peaksFromWavBytes(wavBytes, 120);
+  pendingAudio = { mime_type: "audio/wav", data_base64: bytesToBase64(wavBytes), url, cut, duration, samples: peaks };
   $("audio-player").src = url;
   $("audio-note").textContent = cut ? t("audio_cut") : "";
   $("audio-note").hidden = !cut;
@@ -824,8 +1346,8 @@ async function setAudioFile(file) {
   stopRecording();
   try {
     const buf = await file.arrayBuffer();
-    const { wavBytes, cut, duration } = await decodeToWav16k(buf);
-    setPendingWav(wavBytes, { cut, duration });
+    const { wavBytes, cut, duration, samples } = await decodeToWav16k(buf);
+    setPendingWav(wavBytes, { cut, duration, samples });
   } catch (err) {
     toast(err?.message || t("audio_invalid"));
   }
@@ -903,8 +1425,8 @@ async function startRecording() {
     if (!blob.size) return;
     try {
       const buf = await blob.arrayBuffer();
-      const { wavBytes, cut, duration } = await decodeToWav16k(buf);
-      setPendingWav(wavBytes, { cut, duration });
+      const { wavBytes, cut, duration, samples } = await decodeToWav16k(buf);
+      setPendingWav(wavBytes, { cut, duration, samples });
     } catch {
       toast(t("audio_invalid"));
     }
@@ -980,30 +1502,83 @@ document.addEventListener("paste", (e) => {
   if (item) setImage(item.getAsFile());
 });
 
+function sampleKindIcon(kind) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const add = (tag, attrs) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    svg.append(n);
+  };
+  if (kind === "image") {
+    add("rect", { x: "3", y: "5", width: "18", height: "14", rx: "2.5" });
+    add("circle", { cx: "8.5", cy: "10", r: "1.5" });
+    add("path", { d: "m21 16-5-5-7 7" });
+  } else if (kind === "audio") {
+    add("path", { d: "M4 12v1M8 9v7M12 6v12M16 9v7M20 11v3" });
+  } else {
+    add("path", { d: "M4 5h16v11H10l-5 4v-4H4z" });
+    add("path", { d: "M8 9h8M8 12h5" });
+  }
+  return svg;
+}
+
+function makeSampleButton({ kind, title, startHere = false, onclick }) {
+  const kindLabel = t(kind === "image" ? "sample_kind_image" : kind === "audio" ? "sample_kind_audio" : "sample_kind_text");
+  return el("button", { class: `sample-btn${startHere ? " is-start" : ""}`, type: "button", onclick },
+    el("span", { class: `sample-icon ${kind}` }, sampleKindIcon(kind)),
+    el("span", { class: "sample-copy" },
+      el("strong", {}, title),
+      el("small", {}, kindLabel)),
+    startHere ? el("span", { class: "sample-start" }, t("sample_start_here")) : null);
+}
+
 function renderSamples() {
-  const photo = el("button", { class: "chip", type: "button", onclick: async () => {
-    const blob = await fetch("/static/samples/police-whatsapp.jpg").then((r) => r.blob()).catch(() => null);
-    if (!blob) return toast(t("error_network"));
-    $("check-text").value = "";
-    syncClear();
-    await setImage(blob);
-  } }, t("sample_photo"));
-  const audioSample = el("button", { class: "chip", type: "button", onclick: async () => {
-    const res = await fetch("/static/samples/scam-call.wav").catch(() => null);
-    if (!res || !res.ok) return toast(t("error_network"));
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    $("check-text").value = "";
-    syncClear();
-    clearImage();
-    setPendingWav(bytes, { cut: false, duration: 0 });
-  } }, t("sample_audio"));
-  $("sample-chips").replaceChildren(photo, audioSample, ...dict().samples.map(([label, text]) =>
-    el("button", { class: "chip", type: "button", onclick: () => {
-      clearImage();
-      clearAudio();
-      $("check-text").value = text;
+  const photo = makeSampleButton({
+    kind: "image",
+    title: t("sample_photo"),
+    startHere: true,
+    onclick: async () => {
+      const blob = await fetch("/static/samples/police-whatsapp.jpg").then((r) => r.blob()).catch(() => null);
+      if (!blob) return toast(t("error_network"));
+      $("check-text").value = "";
       syncClear();
-    } }, label)));
+      await setImage(blob);
+    },
+  });
+  const audioSample = makeSampleButton({
+    kind: "audio",
+    title: t("sample_audio"),
+    onclick: async () => {
+      const res = await fetch("/static/samples/scam-call.wav").catch(() => null);
+      if (!res || !res.ok) return toast(t("error_network"));
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      $("check-text").value = "";
+      syncClear();
+      clearImage();
+      setPendingWav(bytes, { cut: false, duration: 0 });
+    },
+  });
+  $("sample-chips").replaceChildren(
+    photo,
+    audioSample,
+    ...dict().samples.map(([label, text]) => makeSampleButton({
+      kind: "text",
+      title: label,
+      onclick: () => {
+        clearImage();
+        clearAudio();
+        $("check-text").value = text;
+        syncClear();
+      },
+    })));
 }
 
 function resetCheck() {
@@ -1024,16 +1599,65 @@ function resetCheck() {
 
 // ---------- honest scan animation ----------
 let scanTimer = null;
+let scanChecksTimer = null;
+let scanCheckIdx = 0;
+
+function drawScanWaveform(canvas, samples) {
+  if (!canvas || !samples?.length) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.max(280, canvas.clientWidth || 520);
+  const h = Math.max(120, canvas.clientHeight || 160);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+  const n = Math.min(samples.length, Math.max(48, Math.floor(w / 6)));
+  const gap = 2.5;
+  const barW = Math.max(2, (w - gap * (n - 1)) / n);
+  const mid = h / 2;
+  ctx.fillStyle = "#1236C9";
+  for (let i = 0; i < n; i++) {
+    const srcIdx = Math.floor((i / n) * samples.length);
+    const amp = Math.max(0.08, samples[srcIdx] || 0);
+    const barH = amp * (h * 0.84);
+    const x = i * (barW + gap);
+    const y = mid - barH / 2;
+    ctx.beginPath();
+    ctx.roundRect(x, y, barW, barH, barW / 2);
+    ctx.fill();
+  }
+}
+
 function startScanStage(text, imageUrl, isAudio) {
   const media = $("scan-media");
   if (imageUrl) {
     media.replaceChildren(el("img", { src: imageUrl, alt: t("scan_preview_alt") }));
   } else if (isAudio) {
-    const wave = el("div", { class: "scan-wave", "aria-hidden": "true" },
-      ...Array.from({ length: 16 }, () => el("i")));
-    media.replaceChildren(wave);
+    const samples = pendingAudio?.samples;
+    if (samples?.length) {
+      const canvas = el("canvas", { class: "scan-wave-canvas", "aria-hidden": "true" });
+      media.replaceChildren(canvas);
+      requestAnimationFrame(() => drawScanWaveform(canvas, samples));
+    } else {
+      const wave = el("div", { class: "scan-wave", "aria-hidden": "true" },
+        ...Array.from({ length: 16 }, () => el("i")));
+      media.replaceChildren(wave);
+    }
   } else {
-    media.replaceChildren(el("p", { class: "scan-snippet" }, text.slice(0, 180)));
+    media.replaceChildren(el("p", { class: "scan-snippet-bubble" }, text.slice(0, 420)));
+  }
+  const checks = dict().scan_checks || [];
+  const checkEls = checks.map((label, idx) => el("li", { class: idx === 0 ? "is-lit" : "" }, label));
+  $("scan-checks").replaceChildren(...checkEls);
+  scanCheckIdx = 0;
+  clearInterval(scanChecksTimer);
+  if (!REDUCED() && checkEls.length > 1) {
+    scanChecksTimer = setInterval(() => {
+      if (!checking) return clearInterval(scanChecksTimer);
+      scanCheckIdx = (scanCheckIdx + 1) % checkEls.length;
+      checkEls.forEach((li, idx) => li.classList.toggle("is-lit", idx === scanCheckIdx));
+    }, 1100);
   }
   $("scan-status").textContent = t(isAudio ? "scan_stage_audio" : "scan_stage_read");
   $("check-stage").hidden = false;
@@ -1044,6 +1668,8 @@ function startScanStage(text, imageUrl, isAudio) {
 }
 function stopScanStage() {
   clearTimeout(scanTimer);
+  clearInterval(scanChecksTimer);
+  scanChecksTimer = null;
   $("check-stage").hidden = true;
 }
 
@@ -1097,9 +1723,11 @@ function renderTrap(v) {
         onclick: () => { setActive(i); legendEls[i]?.scrollIntoView({ behavior: REDUCED() ? "auto" : "smooth", block: "nearest" }); },
         onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActive(i); } },
       }, numBadge(i));
-      box.style.top = `calc(${y1}% - 5px)`;
+      const topPct = Math.max(0, y1 - 1);
+      const heightPct = Math.min(100 - topPct, y2 - y1 + 1.5);
+      box.style.top = `calc(${topPct}% - 5px)`;
       box.style.left = `calc(${x1}% - 5px)`;
-      box.style.height = `calc(${y2 - y1}% + 10px)`;
+      box.style.height = `calc(${heightPct}% + 10px)`;
       box.style.width = `calc(${x2 - x1}% + 10px)`;
       box.style.animationDelay = `${i * 0.14 + 0.12}s`;
       markEls.push(box);
@@ -1175,7 +1803,7 @@ function renderVerdict(v) {
   if (bad && scenario) {
     const receivedScam = (v.transcript ? v.transcript : `${v.scam_type}. ${v.summary}`).slice(0, 780);
     const go = (call) => () => { showView("train"); (call ? ringCall : startScenario)(scenario.id, { case: receivedScam }); };
-    peekNode = CROOKS ? el("div", { class: "beat-peek", "aria-hidden": "true" }, CROOKS.createPortrait(scenario.id)) : null;
+    peekNode = CROOKS ? el("div", { class: "beat-peek", "aria-hidden": "true" }, CROOKS.createPortrait(scenario.id, { cutout: true })) : null;
     beatCard = el("div", { class: "beat-wrap" },
       peekNode,
       el("section", { class: "beat" },
@@ -1206,13 +1834,18 @@ function renderVerdict(v) {
       peekNode.classList.add("popped");
     } else {
       const target = peekNode.closest(".beat-wrap") || peekNode;
-      const obs = new IntersectionObserver((entries) => {
-        if (entries[0]?.isIntersecting) {
-          obs.disconnect();
-          requestAnimationFrame(() => peekNode.classList.add("popped"));
-        }
-      }, { threshold: 0.2 });
-      obs.observe(target);
+      const r = target.getBoundingClientRect();
+      if (r.top < window.innerHeight && r.bottom > 0) {
+        requestAnimationFrame(() => peekNode.classList.add("popped"));
+      } else {
+        const obs = new IntersectionObserver((entries) => {
+          if (entries[0]?.isIntersecting) {
+            obs.disconnect();
+            requestAnimationFrame(() => peekNode.classList.add("popped"));
+          }
+        }, { threshold: 0.05 });
+        obs.observe(target);
+      }
     }
   }
 }
@@ -1237,8 +1870,41 @@ $("check-form").addEventListener("submit", async (e) => {
   startScanStage(text, pendingImage?.url || null, Boolean(audio));
   updateHero();
   window.scrollTo({ top: 0, behavior: REDUCED() ? "auto" : "smooth" });
+  let scanFromRect = null;
   try {
-    renderVerdict(await postJSON("/api/check", { text: text || null, image, audio, language: lang() }));
+    const verdict = await postJSON("/api/check", { text: text || null, image, audio, language: lang() });
+    if (checked.image) {
+      const sImg = $("scan-media")?.querySelector("img");
+      const r = sImg?.getBoundingClientRect();
+      if (r && r.width > 0 && r.height > 0) scanFromRect = r;
+    }
+    checking = false;
+    stopScanStage();
+    renderVerdict(verdict);
+    if (verdict.risk === "scam") buzz([40]);
+    if (scanFromRect && !REDUCED()) {
+      requestAnimationFrame(() => {
+        const tImg = $("verdict").querySelector(".trap-img img");
+        if (!tImg) return;
+        const toRect = tImg.getBoundingClientRect();
+        if (!toRect.width || !toRect.height) return;
+        const dx = scanFromRect.left - toRect.left;
+        const dy = scanFromRect.top - toRect.top;
+        const sx = scanFromRect.width / toRect.width;
+        const sy = scanFromRect.height / toRect.height;
+        tImg.style.transformOrigin = "top left";
+        tImg.style.transition = "none";
+        tImg.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+        void tImg.offsetWidth;
+        tImg.style.transition = "transform 0.42s cubic-bezier(.16, 1, .3, 1)";
+        tImg.style.transform = "none";
+        setTimeout(() => {
+          tImg.style.transition = "";
+          tImg.style.transform = "";
+          tImg.style.transformOrigin = "";
+        }, 460);
+      });
+    }
   } catch (err) {
     $("verdict").replaceChildren(el("p", { class: "error", role: "alert" }, errorMessage(err)));
     $("verdict").hidden = false;
@@ -1568,6 +2234,7 @@ function answerWarmup(guessedTrap) {
     ? (ok ? "warmup_res_right_trap" : "warmup_res_wrong_trap")
     : (ok ? "warmup_res_right_safe" : "warmup_res_wrong_safe");
   warmupState.feedback = { ok, trap: cardData.trap, titleKey, reason: cardData.reason };
+  buzz([12]);
   renderWarmupCard();
   updateHero();
   $("warmup-next").focus();
@@ -1678,6 +2345,15 @@ let current = null;
 let history = [];
 let lastScore = null;
 let busy = false;
+let scoringInFlight = false;
+let scoredThisRun = false;
+let hangUpTimer = null;
+function clearHangUpTimer() {
+  if (hangUpTimer !== null) {
+    clearTimeout(hangUpTimer);
+    hangUpTimer = null;
+  }
+}
 let callTimer = null;
 let callTension = 0;
 
@@ -1726,13 +2402,17 @@ function renderScenarios() {
     const isBeaten = best[s.id] >= 80;
     const meta = CROOKS ? CROOKS.getMeta(s.id) : { bg: "#E1E9FA" };
     const portraitBox = el("div", { class: "scenario-portrait" },
-      CROOKS ? CROOKS.createPortrait(s.id, { beaten: isBeaten, label: cName }) : null);
+      CROOKS ? CROOKS.createPortrait(s.id, { beaten: isBeaten, full: true, label: cName }) : null);
+    const speech = dict().crook_lines?.[s.id]
+      ? el("div", { class: "scenario-speech", "aria-hidden": "true" }, dict().crook_lines[s.id])
+      : null;
     const stage = el("div", { class: "scenario-stage" },
       portraitBox,
+      speech,
       isBeaten ? el("span", { class: "scenario-stamp" }, t("beaten_stamp")) : null);
     stage.style.setProperty("--crook-bg", meta.bg);
 
-    const card = el("article", { class: `scenario ${isBeaten ? "is-beaten" : ""}` },
+    const card = el("article", { class: `scenario ${isBeaten ? "is-beaten" : ""}`, "data-scenario-id": s.id },
       stage,
       el("div", { class: "scenario-body" },
         el("div", { class: "scenario-head" },
@@ -1764,6 +2444,9 @@ function showTrainPart(part) {
 }
 function backToPick() {
   if (busy) return;
+  clearHangUpTimer();
+  scoringInFlight = false;
+  scoredThisRun = false;
   current = lastScore = null;
   stopSpeaking();
   showTrainPart("pick");
@@ -1782,7 +2465,7 @@ function ringCall(id, options = {}) {
   $("call-screen").classList.remove("closing");
   $("call-screen").hidden = false;
   $("call-accept").focus();
-  navigator.vibrate?.([500, 300, 500, 300, 500]);
+  buzz([500, 300, 500, 300, 500]);
   try {
     const audio = new (window.AudioContext || window.webkitAudioContext)();
     const tone = audio.createOscillator(), wobble = audio.createOscillator(), depth = audio.createGain(), volume = audio.createGain();
@@ -1840,6 +2523,7 @@ function beginCall() {
   }, 1000);
 }
 function endCall() {
+  clearHangUpTimer();
   clearInterval(callTimer);
   stopCallAudio();
   recognition?.abort();
@@ -2029,7 +2713,7 @@ async function streamScammer(message, userBubble = null) {
             if (body) body.classList.add("typing");
           }
           if (current.call) {
-            $("call-subtitle").textContent = cleanText;
+            if (!callGreetingActive) $("call-subtitle").textContent = cleanText;
           } else if (body) {
             body.textContent = cleanText;
           }
@@ -2041,7 +2725,7 @@ async function streamScammer(message, userBubble = null) {
     if (message) history.push({ role: "user", text: message });
     history.push({ role: "model", text: answer });
     if (current.call) {
-      speakCallLine(answer);
+      speakCallLine(answer, { firstLine: !message });
     }
     if (answer.includes("[Scam ended]")) {
       if (current.call) toast(t("scam_ended"));
@@ -2075,6 +2759,9 @@ async function streamScammer(message, userBubble = null) {
 
 function startScenario(id, options = {}) {
   if (!scenarioMap[id] || busy) return;
+  clearHangUpTimer();
+  scoringInFlight = false;
+  scoredThisRun = false;
   current = { id, case: options.case || null, call: Boolean(options.call) };
   history = [];
   lastScore = null;
@@ -2085,6 +2772,7 @@ function startScenario(id, options = {}) {
   if (current.call) beginCall();
   renderChatHead();
   updateHero();
+  if (current.call) playCallGreeting();
   streamScammer(null);
   if (current.call) {
     $("end-btn").focus();
@@ -2121,12 +2809,16 @@ $("reply").addEventListener("input", () => {
 });
 $("back").addEventListener("click", backToPick);
 $("end-btn").addEventListener("click", () => {
-  if (busy) return;
+  if (busy || scoringInFlight || scoredThisRun || hangUpTimer !== null) return;
   if (!history.some((h) => h.role === "user")) return toast(t("reply_first"));
   stopSpeaking();
   if (current?.call && !REDUCED()) {
     $("train-chat").classList.add("hanging-up");
-    setTimeout(() => scoreChat(), 380);
+    clearHangUpTimer();
+    hangUpTimer = setTimeout(() => {
+      hangUpTimer = null;
+      scoreChat();
+    }, 380);
   } else {
     scoreChat();
   }
@@ -2174,7 +2866,10 @@ function renderScoreWaiting() {
       el("div", { class: "skel-bar w85" })));
 }
 
-async function scoreChat() {
+async function scoreChat({ retry = false } = {}) {
+  clearHangUpTimer();
+  if (scoringInFlight || (scoredThisRun && !retry) || !current) return;
+  scoringInFlight = true;
   setBusy(true);
   $("scorecard").replaceChildren(renderScoreWaiting());
   showTrainPart("score");
@@ -2186,6 +2881,7 @@ async function scoreChat() {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       card = await postJSON("/api/train/score", { scenario_id: current.id, history, language: lang() });
     }
+    scoredThisRun = true;
     const best = bestScores();
     if (card.outcome !== "unfinished" && !(best[current.id] >= card.score)) {
       best[current.id] = card.score;
@@ -2199,9 +2895,10 @@ async function scoreChat() {
     $("scorecard").replaceChildren(
       el("p", { class: "error", role: "alert" }, errorMessage(err)),
       el("div", { class: "row" },
-        el("button", { class: "primary", type: "button", onclick: () => scoreChat() }, t("try_again")),
+        el("button", { class: "primary", type: "button", onclick: () => scoreChat({ retry: true }) }, t("try_again")),
         el("button", { class: "ghost", type: "button", onclick: () => showTrainPart("chat") }, t("back_to_chat"))));
   } finally {
+    scoringInFlight = false;
     setBusy(false);
   }
 }
@@ -2299,21 +2996,96 @@ function renderScore(c) {
 }
 
 // ---------------- I ALREADY PAID ----------------
-function renderHelp() {
-  $("help-steps").replaceChildren(...t("steps").map(([title, text]) => {
-    const [before, after] = text.split("cybercrime.gov.in");
-    return el("li", {}, el("b", {}, title), el("span", {}, before, after !== undefined ? portalLink() : null, after ?? null));
-  }));
-  const old = [...all("#notes-fields input")].map((i) => i.value);
-  $("notes-fields").replaceChildren(...t("notes").map((label, i) => {
-    const input = el("input", { type: "text", autocomplete: "off", maxlength: "120" });
-    input.value = old[i] || "";
-    return el("label", {}, label, input);
-  }));
+function loadPaidSteps() {
+  try {
+    const raw = JSON.parse(store.get(STEPS_KEY) || "[]");
+    return new Set(Array.isArray(raw) ? raw.filter((n) => Number.isInteger(n)) : []);
+  } catch { return new Set(); }
 }
+function savePaidSteps(set) {
+  store.set(STEPS_KEY, JSON.stringify([...set]));
+}
+let paidDone = loadPaidSteps();
+
+function formattedNotesText() {
+  return [...all("#notes-fields .notes-field")].map((f) => {
+    const label = f.querySelector("label")?.textContent || "";
+    const val = f.querySelector("input")?.value || "-";
+    return `${label}: ${val}`;
+  }).join("\n");
+}
+
+function renderHelp() {
+  const steps = t("steps");
+  const currentIdx = steps.findIndex((_, i) => !paidDone.has(i));
+  $("steps-progress").textContent = t("step_done_count", { n: paidDone.size, total: steps.length });
+  $("help-steps").replaceChildren(...steps.map(([title, text], i) => {
+    const isDone = paidDone.has(i);
+    const isCurrent = !isDone && i === currentIdx;
+    const [before, after] = text.split("cybercrime.gov.in");
+    const doneBtn = el("button", {
+      type: "button",
+      class: "step-done-btn",
+      "aria-pressed": String(isDone),
+      onclick: () => {
+        if (paidDone.has(i)) paidDone.delete(i);
+        else paidDone.add(i);
+        savePaidSteps(paidDone);
+        renderHelp();
+        const nextLi = $("help-steps").querySelector("li.is-current");
+        if (nextLi && paidDone.has(i)) nextLi.scrollIntoView({ behavior: REDUCED() ? "auto" : "smooth", block: "nearest" });
+      },
+    }, t("step_done"));
+    return el("li", { class: `${isDone ? "is-done" : ""}${isCurrent ? " is-current" : ""}`.trim() },
+      el("div", { class: "step-copy" },
+        el("b", {}, title),
+        el("span", {}, before, after !== undefined ? portalLink() : null, after ?? null)),
+      doneBtn);
+  }));
+
+  const old = [...all("#notes-fields input")].map((i) => i.value);
+  const wideSet = new Set([4]);
+  $("notes-fields").replaceChildren(...t("notes").map((label, i) => {
+    const id = `note-input-${i}`;
+    const input = el("input", {
+      id,
+      type: "text",
+      autocomplete: "off",
+      inputmode: i === 0 ? "decimal" : "text",
+      maxlength: "120",
+    });
+    input.value = old[i] || "";
+    const rowChildren = [input];
+    if (i === 1) {
+      rowChildren.push(el("button", {
+        type: "button",
+        class: "now-btn",
+        onclick: () => {
+          input.value = new Date().toLocaleString(dict().htmlLang || undefined, { dateStyle: "medium", timeStyle: "short" });
+          input.focus();
+        },
+      }, t("notes_now")));
+    }
+    return el("div", { class: `notes-field${wideSet.has(i) ? " is-wide" : ""}` },
+      el("label", { for: id }, label),
+      el("div", { class: "notes-input-row" }, ...rowChildren));
+  }));
+
+  $("notes-share").hidden = typeof navigator.share !== "function";
+}
+
+$("steps-reset").addEventListener("click", () => {
+  paidDone = new Set();
+  savePaidSteps(paidDone);
+  renderHelp();
+});
+$("notes-share").addEventListener("click", () => {
+  if (typeof navigator.share !== "function") return;
+  navigator.share({ text: formattedNotesText() }).catch(() => {});
+});
 $("notes-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const text = [...all("#notes-fields label")].map((l) => `${l.firstChild.textContent}: ${l.querySelector("input").value || "-"}`).join("\n");
+  const text = formattedNotesText();
   try {
     await navigator.clipboard.writeText(text);
     toast(t("notes_copied"));
@@ -2321,6 +3093,7 @@ $("notes-form").addEventListener("submit", async (e) => {
 });
 
 // ---------------- init ----------------
+buildHeroCrooks();
 applyTextSize();
 applyLanguage();
 fetch("/api/config").then((r) => r.json()).then((cfg) => {

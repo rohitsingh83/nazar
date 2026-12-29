@@ -220,10 +220,11 @@ export function createApp(settings: Settings, injected?: GeminiService) {
     const text = raw?.trim() || "";
     if (!text) throw new HttpError(422, "Text must be 1 to 600 characters.");
     const lang = language(body);
+    const firstLine = body.first_line === true;
     speakRateLimit(req);
     const ai = gemini();
     try {
-      const wav = await ai.speak(redactNumbers(text), lang);
+      const wav = await ai.speak(redactNumbers(text), lang, firstLine);
       res.set({ "Content-Type": "audio/wav", "Cache-Control": "no-store" }).send(wav);
     } catch (err) {
       if (err instanceof SpeakCooldownError) throw new HttpError(503, UNAVAILABLE);

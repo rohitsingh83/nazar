@@ -21,7 +21,7 @@ and the language set to English.
 1. Tap **Take the call**: *“Knowing isn't enough. People freeze on the phone, so Nazar rings you.”*
 2. Turn the sound up and tap **Answer**. The AI scammer speaks, using the scam you just checked.
 3. Tap the reply **“Police never arrest people on video calls. I'm hanging up.”** It pushes harder.
-4. Tap **Hang up & score me** and show the score and the tricks.
+4. Tap **Hang up** and show the score and the tricks.
 
 > “Nazar lets you practise beating the exact scam you just received.”
 
@@ -33,12 +33,12 @@ and the language set to English.
 
 If a judge asks about links: the code can also check links with Google Safe Browsing, but that is
 switched off in the live app because it needs its own key.
-If there is time, open **I paid** and tap **Warn my family** on a verdict.
+If there is time, open **Practise** to show the six scammers, then **I paid**.
 
 ## Backup plan
 
 - **Wi-Fi is slow**: switch to your phone's hotspot.
-- **Gemini error or quota**: play the backup video. It shows the 28 Dec design until a new one is made, so say so.
+- **Gemini error or quota**: play the demo video. It replays recorded Gemini replies, so say so.
 - **A verdict looks wrong**: say so honestly and show another sample; judges value honesty.
 - **Free quota is small** (about 20 requests a day per model on 27 Dec): one full demo uses about 4.
   Rehearse with the video, not the live app.

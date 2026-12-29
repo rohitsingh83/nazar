@@ -21,11 +21,14 @@
 - [x] Update the README: what it does, who it's for, screenshots
 - [ ] Stop coding about 20 minutes before the countdown ends
 
-## Submit (deadline: 29 Dec 2026, 11:59 PM IST)
-- [ ] Cloud Run URL (open it in incognito first)
-- [ ] `https://YOUR-URL.run.app/api/health` returns `"api_key_configured": true` (and `safe_browsing_configured` if you set it up)
-- [ ] Source repo link (public)
-- [ ] Architecture overview (link to `docs/ARCHITECTURE.md` or an exported diagram)
+## Submit on Kaggle (deadline: 29 Dec 2026, 11:59 PM IST)
+- [ ] Signed in to Kaggle, phone number verified, joined the hackathon
+- [ ] Writeup: problem, who it is for, what it does, how Gemini is used, architecture picture
+- [x] Live link works: https://nazar-scam-check.ai.studio
+- [x] Public source repo: https://github.com/rohitsingh83/nazar
+- [ ] Demo video on YouTube (public or unlisted), opened in incognito
+- [ ] Cover image added
+- [ ] Pressed **Submit** (a saved draft doesn't count)
 
 ## After
 - [ ] Keep the service running until judging is over

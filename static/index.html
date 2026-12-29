@@ -9,10 +9,10 @@
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="/static/manifest.webmanifest" />
   <link rel="preload" href="/static/fonts/baloo-2-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/static/style.css?v=18" />
-  <script src="/static/i18n.js?v=18" defer></script>
-  <script src="/static/crooks.js?v=18" defer></script>
-  <script src="/static/app.js?v=18" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=22" />
+  <script src="/static/i18n.js?v=22" defer></script>
+  <script src="/static/crooks.js?v=22" defer></script>
+  <script src="/static/app.js?v=22" defer></script>
 </head>
 <body data-state="idle">
   <div class="shell">
@@ -102,6 +102,8 @@
           <p id="hero-sub" class="hero-sub"></p>
         </div>
       </div>
+      <span id="hero-spotlight" class="hero-spotlight" aria-hidden="true"></span>
+      <div id="hero-crooks" class="hero-crooks"></div>
     </header>
 
     <div class="content">
@@ -170,31 +172,53 @@
             <button type="submit" id="check-btn" class="primary big" data-i18n="check_btn">Check it</button>
           </form>
           <div id="check-stage" class="check-stage" aria-live="polite" hidden>
-            <div class="scan-card">
-              <div id="scan-media" class="scan-media"></div>
-              <span class="scan-beam" aria-hidden="true"></span>
+            <div class="scan-layout">
+              <div class="scan-frame-wrap">
+                <div id="scan-card" class="scan-card">
+                  <span class="scan-corner tl" aria-hidden="true"></span>
+                  <span class="scan-corner tr" aria-hidden="true"></span>
+                  <span class="scan-corner bl" aria-hidden="true"></span>
+                  <span class="scan-corner br" aria-hidden="true"></span>
+                  <div id="scan-media" class="scan-media"></div>
+                  <span class="scan-beam" aria-hidden="true"></span>
+                </div>
+                <p id="scan-status" class="scan-status"></p>
+              </div>
+              <aside class="scan-checklist" aria-labelledby="scan-looking-title">
+                <h2 id="scan-looking-title" data-i18n="scan_looking_for">Looking for</h2>
+                <ol id="scan-checks" class="scan-checks"></ol>
+              </aside>
             </div>
-            <p id="scan-status" class="scan-status"></p>
           </div>
           <div class="check-extras" id="check-extras">
             <div class="samples" id="samples">
               <p data-i18n="try_sample">No message handy? Try one of these:</p>
               <div id="sample-chips" class="chips"></div>
             </div>
-            <aside class="live-example" id="live-example" aria-label="Example">
-              <div class="live-example-head">
-                <h2 data-i18n="example_title">What Nazar sees</h2>
-                <span class="live-example-tag" data-i18n="example_label">Example</span>
-              </div>
-              <div class="ex-phone" id="ex-phone">
-                <div class="ex-bubble" id="ex-bubble">
-                  <span class="ex-sender" id="ex-sender"></span>
-                  <p class="ex-text" id="ex-text"></p>
-                  <span class="ex-scan" id="ex-scan" aria-hidden="true"></span>
+            <div class="live-example-wrap">
+              <div id="example-crooks" class="example-crooks" aria-hidden="true"></div>
+              <aside class="live-example" id="live-example" aria-label="Example">
+                <div class="live-example-head">
+                  <h2 data-i18n="example_title">What Nazar sees</h2>
+                  <span class="live-example-tag" data-i18n="example_label">Example</span>
                 </div>
-                <ol class="ex-labels" id="ex-labels"></ol>
-              </div>
-            </aside>
+                <div class="ex-phone" id="ex-phone">
+                  <div class="ex-grid" id="ex-grid">
+                    <div class="ex-bubble" id="ex-bubble">
+                      <span class="ex-sender" id="ex-sender"></span>
+                      <p class="ex-text" id="ex-text"></p>
+                      <span class="ex-scan" id="ex-scan" aria-hidden="true"></span>
+                    </div>
+                    <svg id="ex-lines" class="ex-lines" aria-hidden="true"></svg>
+                    <ol class="ex-labels" id="ex-labels"></ol>
+                  </div>
+                  <div class="ex-verdict" id="ex-verdict">
+                    <span class="ex-verdict-chip" id="ex-verdict-chip" data-i18n="word_scam">Scam!</span>
+                    <span class="ex-verdict-do" id="ex-verdict-do"></span>
+                  </div>
+                </div>
+              </aside>
+            </div>
           </div>
           <div id="verdict" hidden></div>
         </section>
@@ -344,14 +368,26 @@
 
         <!-- ================= I ALREADY PAID ================= -->
         <section id="view-help" class="view" role="tabpanel" aria-labelledby="tab-help" hidden>
-          <a class="call-1930" href="tel:1930"><span data-i18n="call_now">Call now</span><b>1930</b><small data-i18n="call_1930_sub">National cybercrime helpline</small></a>
-          <ol id="help-steps" class="steps"></ol>
-          <form id="notes-form" class="notes">
-            <h2 data-i18n="notes_title">Write down the facts</h2>
-            <p class="fine" data-i18n="notes_sub"></p>
-            <div id="notes-fields"></div>
-            <button type="submit" class="primary" data-i18n="notes_copy">Copy my notes</button>
-          </form>
+          <a class="call-1930 call-1930-phone" href="tel:1930"><span data-i18n="call_now">Call now</span><b>1930</b><small data-i18n="call_1930_sub">National cybercrime helpline</small></a>
+          <div class="call-1930 call-1930-desktop"><span data-i18n="call_1930_desktop">Call 1930 from your phone</span><b>1930</b><small data-i18n="call_1930_sub">National cybercrime helpline</small></div>
+          <div class="help-layout">
+            <div class="help-path-col">
+              <div class="steps-head">
+                <b id="steps-progress" class="steps-progress"></b>
+                <button type="button" id="steps-reset" class="text-btn" data-i18n="step_reset">Start again</button>
+              </div>
+              <ol id="help-steps" class="steps"></ol>
+            </div>
+            <form id="notes-form" class="notes help-notes-col">
+              <h2 data-i18n="notes_title">Write down the facts</h2>
+              <p class="fine" data-i18n="notes_sub"></p>
+              <div id="notes-fields"></div>
+              <div class="row notes-actions">
+                <button type="submit" class="primary" data-i18n="notes_copy">Copy my notes</button>
+                <button type="button" id="notes-share" class="ghost" data-i18n="notes_share" hidden>Share</button>
+              </div>
+            </form>
+          </div>
         </section>
       </main>
 
